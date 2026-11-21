@@ -148,10 +148,12 @@ const mget=(e,id)=>id===S.cfg.actif?e:((e.m&&e.m[id])||PMDEF);
 function switchM(id){syncOut();S.cfg.actif=id;syncIn();selStand=null;window._sel=null;save();render();toast("Marché du "+fdS(S.cfg.date))}
 const fdL=d=>d?new Date(d+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):"";
 const fdC=d=>d?new Date(d+"T12:00").toLocaleDateString("fr-FR",{day:"numeric",month:"long"}):"?";
-function datesTxt(le){const D=mk().map(m=>m.date).filter(Boolean).sort();if(!D.length)return"";const y=[...new Set(D.map(d=>d.slice(0,4)))];
+function datesTxt(le,M){const D=(M||mk()).map(m=>m.date).filter(Boolean).sort();if(!D.length)return"";const y=[...new Set(D.map(d=>d.slice(0,4)))];
  const p=D.map(d=>new Date(d+"T12:00").toLocaleDateString("fr-FR",y.length===1?{weekday:"long",day:"numeric",month:"long"}:{weekday:"long",day:"numeric",month:"long",year:"numeric"}));
  const q=le?p.map(x=>"le "+x):p;return (q.length>1?q.slice(0,-1).join(", ")+" et "+q[q.length-1]:q[0])+(y.length===1?" "+y[0]:"")}
-const appelKey=()=>mk().map(m=>m.date).filter(Boolean).sort().join("+")||"";
+const appelKey=M=>(M||mk()).map(m=>m.date).filter(Boolean).sort().join("+")||"";
+let campM="";const mkC=()=>{const L=mk().filter(m=>m.date);const f=L.filter(m=>m.id===campM);return f.length?f:L};
+const appelOK=(e,key)=>{if(!e.appel||!key)return false;const D=String(e.appel.marche||"").split("+");return key.split("+").every(d=>D.includes(d))};
 function save(){syncOut();const j=JSON.stringify(S);if(lastSaved&&lastSaved!==j){undoStack.push(lastSaved);if(undoStack.length>40)undoStack.shift()}lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){toast("⚠️ Enregistrement impossible : "+e.message)}updUndo()}
 function updUndo(){const b=document.getElementById("undoB");if(b)b.style.display=undoStack.length?"":"none"}
 function undo(){if(!undoStack.length)return;const j=undoStack.pop();S=JSON.parse(j);lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){}selStand=null;closeSheet();updUndo();render();toast("Action annulée")}
@@ -252,7 +254,7 @@ function renderList(){
  const q=norm(listF.q);
  let L=S.expo.filter(e=>(!q||norm([e.nom,e.prenom,e.entreprise,e.produits,e.tel,e.email].join(" ")).includes(q))
   &&(!listF.st||e.statut===listF.st)
-  &&(!listF.f||(listF.f==="cand"&&(e.candidat||e.statut!=="À traiter"))||(listF.f==="appelno"&&!(e.appel&&e.appel.marche===appelKey()))||(listF.f==="incomplet"&&e.statut==="Validé"&&!complet(e))||(listF.f==="nonplace"&&e.statut==="Validé"&&!standOf(e))||(listF.f==="impaye"&&actif(e)&&!e.paye)||(listF.f==="elec"&&e.elec===true)||(listF.f==="ft"&&isFT(e))||(listF.f==="conf"&&e.statut==="Validé"&&standOf(e)&&!e.confirmation)));
+  &&(!listF.f||(listF.f==="cand"&&(e.candidat||e.statut!=="À traiter"))||(listF.f==="appelno"&&!appelOK(e,appelKey()))||(listF.f==="incomplet"&&e.statut==="Validé"&&!complet(e))||(listF.f==="nonplace"&&e.statut==="Validé"&&!standOf(e))||(listF.f==="impaye"&&actif(e)&&!e.paye)||(listF.f==="elec"&&e.elec===true)||(listF.f==="ft"&&isFT(e))||(listF.f==="conf"&&e.statut==="Validé"&&standOf(e)&&!e.confirmation)));
  L.sort((a,b)=>(a.nom||a.entreprise).localeCompare(b.nom||b.entreprise,"fr"));
  $("#main").innerHTML=`<div class="row" style="margin-bottom:8px"><input id="q" placeholder="🔍 Rechercher (nom, produit, tél…)" value="${esc(listF.q)}" style="flex:1;min-width:180px"><button class="btn-p" onclick="editExpo()">+ Ajouter</button></div>
  <div class="two" style="margin-bottom:8px"><select id="fs"><option value="">Tous statuts</option>${STATUTS.map(s=>`<option ${listF.st===s?"selected":""}>${s}</option>`).join("")}</select>
@@ -269,7 +271,7 @@ function itemHTML(e){
  const stc=e.statut==="Validé"?"ok":e.statut==="À traiter"?"w":e.statut==="Liste d'attente"?"b":"ko";
  return `<div class="item" onclick="editExpo('${e.id}')"><div class="row" style="justify-content:space-between"><span class="t">${esc(nomE(e)||"(sans nom)")}</span>${s?`<span class="bd b">n° ${s.num}</span>`:""}</div>
  <div class="s">${esc(e.type||"")}${e.produits?" · "+esc(e.produits):""}</div>
- <div>${mk().length>1?mk().map(m=>{const o=mget(e,m.id),c2=o.statut!=="À traiter"||o.candidat;return c2?`<span class="bd ${o.statut==="Validé"?"ok":o.statut==="À traiter"?"w":o.statut==="Liste d'attente"?"b":"ko"}">${fdC(m.date)} : ${esc(o.statut==="À traiter"?"candidat":o.statut)}</span>`:""}).join(""):`<span class="bd ${stc}">${esc(e.statut)}</span>`}${e.statut==="Validé"?(complet(e)?'<span class="bd ok">dossier complet</span>':manquants(e).map(m=>`<span class="bd ko">${m}</span>`).join("")):""}${e.elec?'<span class="bd">⚡</span>':""}${e.appel&&e.appel.marche===appelKey()?'<span class="bd b">📨 appel envoyé</span>':""}${e.confirmation?'<span class="bd ok">✉️ confirmé</span>':""}<span class="bd">${montant(e)} €${e.paye?" ✓":""}</span></div></div>`;
+ <div>${mk().length>1?mk().map(m=>{const o=mget(e,m.id),c2=o.statut!=="À traiter"||o.candidat;return c2?`<span class="bd ${o.statut==="Validé"?"ok":o.statut==="À traiter"?"w":o.statut==="Liste d'attente"?"b":"ko"}">${fdC(m.date)} : ${esc(o.statut==="À traiter"?"candidat":o.statut)}</span>`:""}).join(""):`<span class="bd ${stc}">${esc(e.statut)}</span>`}${e.statut==="Validé"?(complet(e)?'<span class="bd ok">dossier complet</span>':manquants(e).map(m=>`<span class="bd ko">${m}</span>`).join("")):""}${e.elec?'<span class="bd">⚡</span>':""}${appelOK(e,appelKey())?'<span class="bd b">📨 appel envoyé</span>':""}${e.confirmation?'<span class="bd ok">✉️ confirmé</span>':""}<span class="bd">${montant(e)} €${e.paye?" ✓":""}</span></div></div>`;
 }
 function copyMails(){
  const m=[...new Set((window._lastList||[]).map(e=>(e.email||"").trim()).filter(Boolean))];
@@ -326,11 +328,11 @@ function editExpo(id){
 }
 function libererExpo(id){const e=S.expo.find(x=>x.id===id);e.stand=null;save();closeSheet();render();toast("Emplacement libéré")}
 function delExpo(id){if(!confirm("Supprimer définitivement cet exposant ?"))return;S.expo=S.expo.filter(x=>x.id!==id);save();closeSheet();render()}
-function fill(t,e){
+function fill(t,e,M){
  const s=standOf(e), c=S.cfg;
  const dt=c.date?new Date(c.date+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):"";
  const fd=d=>d?new Date(d+"T12:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):"";
- const dd=datesTxt(true);const v0={quand:dd||(dt?"le "+dt:"prochainement"),ses_marches:mk().filter(m=>m.date).length>1?"ses marchés nocturnes":"son marché nocturne",echeance_candidature:c.dateLimite?"avant le "+fd(c.dateLimite):"dès que possible",echeance_reglement:c.dateReglement?"avant le "+fd(c.dateReglement):"dans les meilleurs délais",tarif_std:c.tarifStd,tarif_ft:c.tarifFT};
+ const MM=M||mk().filter(m=>m.date),dd=datesTxt(true,MM);const v0={quand:dd||(dt?"le "+dt:"prochainement"),ses_marches:MM.length>1?"ses marchés nocturnes":"son marché nocturne",echeance_candidature:c.dateLimite?"avant le "+fd(c.dateLimite):"dès que possible",echeance_reglement:c.dateReglement?"avant le "+fd(c.dateReglement):"dans les meilleurs délais",tarif_std:c.tarifStd,tarif_ft:c.tarifFT};
  const v={...v0,nom:e.nom,prenom:e.prenom,entreprise:e.entreprise,titre:c.titre,date:dt,date_txt:dt?" du "+dt:"",horaires:c.horaires,installation:c.installation,lieu:c.lieu,
   emplacement:s?s.num:"(à définir)",zone:s?(s.zone==="Basket"?"terrain de basket":s.zone==="Parking"?"parking":s.zone):"",longueur:s?s.w:"",montant:montant(e),
   paiement:e.paye?"reçue, merci":"à régler"+(e.paiementMode==="Sur place"?" sur place":""),
@@ -349,18 +351,18 @@ function campaign(k){
  <div class="seg" style="margin-bottom:10px"><button class="${k==="cand"?"on":""}" onclick="campaign('cand')">Appel</button><button class="${k==="ret"?"on":""}" onclick="campaign('ret')">Retenus</button><button class="${k==="ref"?"on":""}" onclick="campaign('ref')">Non retenus</button></div>`;
  let h="";
  if(k==="cand"){
-  const key=appelKey(),okM=m=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m);
-  const sent=e=>e.appel&&e.appel.marche===key;
+  const MC=mkC(),key=appelKey(MC),okM=m=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m);
+  const sent=e=>appelOK(e,key),allM=mk().filter(m=>m.date);
   const q=norm(campQ);
   const L=S.expo.filter(e=>(!campT||e.type===campT)&&(!q||norm(nomE(e)+e.produits+e.email).includes(q))).sort((a,b)=>sent(a)-sent(b)||nomE(a).localeCompare(nomE(b),"fr"));
   if(!window._sel)window._sel=new Set(S.expo.filter(e=>!sent(e)&&okM((e.email||"").trim())).map(e=>e.id));
   const sel=window._sel,selL=S.expo.filter(e=>sel.has(e.id));
   const mails=[...new Set(selL.map(e=>(e.email||"").trim().toLowerCase()).filter(okM))];
   const n=Math.max(5,Number(c.lotCci)||30),lots=[];for(let i=0;i<selL.length;i+=n)lots.push(selL.slice(i,i+n));
-  const subj=fill(c.candSujet,newExpo()),body=fill(c.candCorps,newExpo());
+  const subj=fill(c.candSujet,newExpo(),MC),body=fill(c.candCorps,newExpo(),MC);
   const nSent=S.expo.filter(sent).length,types=[...new Set(S.expo.map(e=>e.type).filter(Boolean))].sort();
   window._camp={subj,body,lots:lots.map(l=>({ids:l.map(e=>e.id),mails:[...new Set(l.map(e=>(e.email||"").trim().toLowerCase()).filter(okM))]}))};
-  h=`${appelKey()?`<p class="muted">Marchés : <b>${esc(datesTxt())}</b> · appel déjà envoyé à <b>${nSent}</b> commerçant(s).</p>`:`<div class="warn">Renseignez la date du marché (Réglages) : le suivi des envois se fait par date de marché.</div>`}
+  h=`${allM.length>1?`<div class="seg" style="margin-bottom:8px"><button class="${MC.length>1?"on":""}" onclick="setCampM('')">Les ${allM.length} marchés</button>${allM.map(m=>`<button class="${MC.length===1&&MC[0].id===m.id?"on":""}" onclick="setCampM('${m.id}')">${fdC(m.date)}</button>`).join("")}</div>`:""}${key?`<p class="muted">${MC.length>1?"Marchés":"Marché"} : <b>${esc(datesTxt(false,MC))}</b> · appel déjà envoyé à <b>${nSent}</b> commerçant(s).</p>`:`<div class="warn">Renseignez la date du marché (Réglages) : le suivi des envois se fait par date de marché.</div>`}
   ${c.dateLimite?"":`<div class="warn">Date limite de candidature non renseignée : le mail dira « dès que possible ».</div>`}
   <details class="card"><summary><b>${esc(subj)}</b></summary><pre style="white-space:pre-wrap;font:inherit;font-size:13px;color:var(--m)">${esc(body)}</pre>
   <div class="row"><button onclick="cp(_camp.subj,'Objet copié')">📋 Objet</button><button onclick="cp(_camp.body,'Texte copié')">📋 Texte</button></div></details>
@@ -368,7 +370,7 @@ function campaign(k){
   <div class="row" style="margin-bottom:8px"><button onclick="selCand('nonenv')">☑︎ Non envoyés</button><button onclick="selCand('vis')">☑︎ Liste affichée</button><button onclick="selCand('none')">☐ Aucun</button></div>
   <div class="card"><b>${selL.length} sélectionné(s)</b> · ${mails.length} adresse(s) · ${lots.length} envoi(s) de ${n} max.
   ${lots.map((l,i)=>`<div class="row" style="margin-top:6px"><button class="btn-p" onclick="sendLot(${i})">✉️ Envoi ${i+1} (${_camp.lots[i].mails.length} adr.)</button><button onclick="cp(_camp.lots[${i}].mails.join('; '),'Adresses copiées')">📋 Cci</button><button onclick="markLot(${i})">✓ Fait</button></div>`).join("")}</div>
-  ${L.map(e=>{const ok=okM((e.email||"").trim());return `<label class="item chk" style="cursor:pointer;${sent(e)?"opacity:.6":""}"><input type="checkbox" data-cid="${e.id}" ${sel.has(e.id)?"checked":""} ${ok?"":"disabled"}><span style="flex:1;min-width:0"><span class="t">${esc(nomE(e))}</span><br><span class="s">${esc(e.type||"")}${e.produits?" · "+esc(e.produits):""}</span><br>${sent(e)?`<span class="bd ok">📨 envoyé le ${fdS(e.appel.envoi)}</span>`:""}${ok?"":'<span class="bd w">pas d\'e-mail valide</span>'}${e.appel&&!sent(e)?`<span class="bd">dernier appel : ${String(e.appel.marche||"").split("+").map(fdC).join(", ")}</span>`:""}</span></label>`}).join("")}
+  ${L.map(e=>{const ok=okM((e.email||"").trim());return `<label class="item chk" style="cursor:pointer;${sent(e)?"opacity:.6":""}"><input type="checkbox" data-cid="${e.id}" ${sel.has(e.id)?"checked":""} ${ok?"":"disabled"}><span style="flex:1;min-width:0"><span class="t">${esc(nomE(e))}</span><br><span class="s">${esc(e.type||"")}${e.produits?" · "+esc(e.produits):""}</span><br>${sent(e)?`<span class="bd ok">📨 envoyé le ${fdS(e.appel.envoi)}</span>`:""}${ok?"":'<span class="bd w">pas d\'e-mail valide</span>'}${e.appel&&!sent(e)?`<span class="bd">appel déjà envoyé : ${String(e.appel.marche||"").split("+").map(fdC).join(", ")}</span>`:""}</span></label>`}).join("")}
   <p class="muted">Joignez le bulletin : <button onclick="closeSheet();bulletin()">📄 Bulletin PDF</button></p>
   <p class="muted">Ouvrir un envoi marque ses commerçants comme « envoyé » pour cette date de marché. Si vous passez par 📋 Cci, utilisez « ✓ Fait ».</p>`;
  }else{
@@ -387,16 +389,17 @@ function campaign(k){
  }
 }
 let campQ="",campT="";
+function setCampM(id){campM=id;window._sel=null;rerunCamp()}
 function rerunCamp(){const sh=$("#camp"),t=sh?sh.scrollTop:0;campaign("cand");const n=$("#camp");if(n)n.scrollTop=t}
 function selCand(m){
- const key=appelKey(),okM=x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x),q=norm(campQ);
+ const key=appelKey(mkC()),okM=x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x),q=norm(campQ);
  const vis=S.expo.filter(e=>(!campT||e.type===campT)&&(!q||norm(nomE(e)+e.produits+e.email).includes(q))&&okM((e.email||"").trim()));
  if(m==="none")window._sel=new Set();
  else if(m==="vis")vis.forEach(e=>window._sel.add(e.id));
- else window._sel=new Set(S.expo.filter(e=>!(e.appel&&e.appel.marche===key)&&okM((e.email||"").trim())).map(e=>e.id));
+ else window._sel=new Set(S.expo.filter(e=>!appelOK(e,key)&&okM((e.email||"").trim())).map(e=>e.id));
  rerunCamp();
 }
-function markLot(i){const key=appelKey();_camp.lots[i].ids.forEach(id=>{const e=S.expo.find(x=>x.id===id);if(e){e.appel={marche:key,envoi:today()};window._sel.delete(id)}});save();rerunCamp();toast("Marqué comme envoyé")}
+function markLot(i){const key=appelKey(mkC()),cur=mk().map(m=>m.date).filter(Boolean);_camp.lots[i].ids.forEach(id=>{const e=S.expo.find(x=>x.id===id);if(e){const prev=e.appel?String(e.appel.marche||"").split("+").filter(d=>cur.includes(d)):[];e.appel={marche:[...new Set([...prev,...key.split("+")])].sort().join("+"),envoi:today()};window._sel.delete(id)}});save();rerunCamp();toast("Marqué comme envoyé")}
 function cp(t,m){navigator.clipboard.writeText(t).then(()=>toast(m),()=>prompt("Copiez :",t))}
 function sendLot(i){const l=_camp.lots[i];openMail("mairie@pasly.fr",_camp.subj,_camp.body,l.mails.join(","));setTimeout(()=>markLot(i),400)}
 function mailRel(id){
