@@ -612,7 +612,8 @@ function renderParam(){
  <div class="row" style="margin-top:8px"><button class="btn-p" onclick="shareBackup()">📤 Partager la sauvegarde</button><button onclick="backup()">💾 Télécharger (.json)</button><button onclick="$('#fileJ').click()">♻️ Restaurer une sauvegarde</button></div>
  <p class="muted">${S.lastBackup?"Dernière sauvegarde : "+new Date(S.lastBackup).toLocaleString("fr-FR"):"Aucune sauvegarde."}</p></div>
  <div class="card"><h2>Réinitialiser la liste des commerçants</h2><p class="muted">Ne garde que les coordonnées choisies et efface tout le reste : statuts, pièces, paiements, emplacements, remarques, notes, mails envoyés.</p><button onclick="resetSheet()">Réinitialiser…</button></div>
- <div class="card"><h2>Nouvelle saison</h2><p class="muted">Après le dernier marché de l'année : ajoute les participations à l'historique, garde la base des commerçants et le plan, remet à zéro statuts, pièces, paiements, emplacements et dates. Faites une sauvegarde avant.</p><button onclick="newEdition()">Clôturer la saison</button></div>
+ ${archHTML()}
+ <div class="card"><h2>Nouvelle saison</h2><p class="muted">Après le dernier marché de l'année : enregistre chaque marché dans l'historique des marchés, ajoute les participations à l'historique des exposants, garde la base des commerçants et le plan, remet à zéro statuts, pièces, paiements, emplacements et dates. Faites une sauvegarde avant.</p><button onclick="newEdition()">Clôturer la saison</button></div>
  <div class="card"><h2>Tout effacer</h2><button class="btn-d" onclick="wipe()">Effacer toutes les données de cet appareil</button></div>`;
  document.querySelectorAll("[data-md]").forEach(i=>i.onchange=()=>{const m=mk().find(x=>x.id===i.dataset.md);m.date=i.value;if(m.id===S.cfg.actif)S.cfg.date=i.value;save();render();toast("Date enregistrée")});
  document.querySelectorAll("[data-c]").forEach(i=>i.onchange=()=>{const k=i.dataset.c;S.cfg[k]=i.type==="number"?Number(i.value):i.value;save();render();toast("Enregistré")});
@@ -680,8 +681,23 @@ function resetSheet(){
   S.cfg.lotsEnvoyes={};save();closeSheet();tab="list";render();toast(`${S.expo.length} commerçants conservés`);
  };
 }
+function archiveMarches(){syncOut();S.archives=S.archives||[];let n=0;
+ mk().filter(m=>m.date).forEach(m=>{const L=[];let cand=0;
+  S.expo.forEach(e=>{const o=mget(e,m.id);if(o.statut!=="À traiter"||o.candidat)cand++;if(o.statut!=="Validé")return;const st=S.stands.find(x=>x.id===o.stand);
+   L.push({nom:nomE(e),type:e.type||"",empl:st?String(st.num):"",zone:st?st.zone||"":"",montant:o.montant!=null&&o.montant!==""?Number(o.montant):(isFT(e)?Number(S.cfg.tarifFT):Number(S.cfg.tarifStd)),paye:!!o.paye,present:!!o.present,elec:e.elec===true})});
+  L.sort((a,b)=>String(a.empl).localeCompare(String(b.empl),"fr",{numeric:true})||a.nom.localeCompare(b.nom,"fr"));
+  S.archives=S.archives.filter(a=>a.date!==m.date);S.archives.push({date:m.date,titre:S.cfg.titre,horaires:S.cfg.horaires,candidats:cand,expo:L,le:today()});n++});
+ S.archives.sort((a,b)=>b.date.localeCompare(a.date));return n}
+function archNow(){if(!confirm("Enregistrer l'état actuel de chaque marché dans l'historique ? (remplace un enregistrement existant à la même date)"))return;const n=archiveMarches();save();render();toast(n+" marché(s) enregistré(s) dans l'historique")}
+function delArch(d){if(!confirm("Supprimer le marché du "+fdS(d)+" de l'historique ?"))return;S.archives=(S.archives||[]).filter(a=>a.date!==d);save();render()}
+function archHTML(){const A=S.archives||[];return `<div class="card"><h2>Historique des marchés</h2><p class="muted">Chaque marché est enregistré automatiquement à la clôture de la saison. Vous pouvez aussi l'enregistrer juste après qu'il a eu lieu.</p>
+ <button onclick="archNow()">📦 Enregistrer les marchés actuels</button>
+ ${A.length?A.map(a=>{const tot=a.expo.reduce((t,x)=>t+(x.montant||0),0),enc=a.expo.filter(x=>x.paye).reduce((t,x)=>t+(x.montant||0),0),ft=a.expo.filter(x=>x.type==="Food truck").length;
+  return `<details class="item" style="display:block;cursor:pointer"><summary><b>${esc(fdL(a.date))}</b><br><span class="s">${a.expo.length} exposant(s)${ft?` dont ${ft} food truck(s)`:""} · ${a.candidats} candidature(s) · ${enc} € encaissés / ${tot} €</span></summary>
+  <div style="margin-top:8px">${a.expo.map(x=>`<div class="s" style="padding:3px 0;border-top:1px solid var(--l)">${x.empl?`<b>${esc(x.empl)}</b> · `:""}${esc(x.nom)} <span class="muted">(${esc(x.type)})</span>${x.elec?" ⚡":""} · ${x.montant} €${x.paye?" ✓":" <span style=\"color:#b45309\">non payé</span>"}</div>`).join("")||'<p class="muted">Aucun exposant retenu.</p>'}
+  <div class="row" style="margin-top:8px"><button class="btn-d" onclick="delArch('${a.date}')">Supprimer de l'historique</button></div></div></details>`}).join(""):'<p class="muted">Aucun marché enregistré pour l\'instant.</p>'}</div>`}
 function newEdition(){if(!confirm("Clôturer la saison et préparer de nouvelles dates ?"))return;
- syncOut();
+ archiveMarches();
  S.expo.forEach(e=>{const s=standOf(e);mk().forEach(m=>{const o=mget(e,m.id);if(o.statut==="Validé"){const st=S.stands.find(x=>x.id===o.stand);e.historique=(e.historique||[]).concat({date:m.date||"",titre:S.cfg.titre,empl:st?st.num:""})}});e.m={};e.emplAncien=s?String(s.num):e.emplAncien;Object.assign(e,{statut:"À traiter",candidat:false,bulletin:false,kbis:false,rc:false,paye:false,paiementMode:"",montant:null,stand:null,confirmation:false,present:false,mailRetenu:null,mailRefus:null,relanceLe:null})});S.cfg.lotsEnvoyes={};
  mk().forEach(m=>m.date="");S.cfg.date="";S.cfg.dateLimite="";S.cfg.dateReglement="";save();tab="param";render();toast("Nouvelle saison : saisissez les nouvelles dates")}
 function addM(){syncOut();S.cfg.marches.push({id:uid(),date:""});save();render()}
