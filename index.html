@@ -134,7 +134,7 @@ const Z_COURT=[[125,690],[240,585],[470,850],[345,945]];
 const Z_PARK=[[375,930],[490,862],[828,1245],[688,1345]];
 const Z_VISIT=[[527,885],[940,565],[1185,905],[832,1240]];
 
-let S, tab="dash", planMode="attrib", selStand=null, zoom=1, addWhat="", undoStack=[], lastSaved=null, listF={q:"",st:"",f:""}, jjQ="";
+let S, tab="dash", planMode="attrib", selStand=null, zoom=1, addWhat="", undoStack=[], lastSaved=null, AU={dir:null,etat:"off",le:null,dernier:null,autre:null,msg:""}, listF={q:"",st:"",f:""}, jjQ="";
 
 /* ---------- utilitaires ---------- */
 const $=s=>document.querySelector(s);
@@ -158,9 +158,11 @@ function datesTxt(le,M){const D=(M||mk()).map(m=>m.date).filter(Boolean).sort();
 const appelKey=M=>(M||mk()).map(m=>m.date).filter(Boolean).sort().join("+")||"";
 let campM="";const mkC=()=>{const L=mk().filter(m=>m.date);const f=L.filter(m=>m.id===campM);return f.length?f:L};
 const appelOK=(e,key)=>{if(!e.appel||!key)return false;const D=String(e.appel.marche||"").split("+");return key.split("+").every(d=>D.includes(d))};
-function save(){syncOut();const j=JSON.stringify(S);if(lastSaved&&lastSaved!==j){undoStack.push(lastSaved);if(undoStack.length>40)undoStack.shift()}lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){toast("⚠️ Enregistrement impossible : "+e.message)}updUndo()}
+const sorti=st=>st==="Refusé"||st==="Désisté";
+function libererSortis(){let n=0;S.expo.forEach(e=>{if(sorti(e.statut)&&e.stand){e.stand=null;n++}Object.entries(e.m||{}).forEach(([id,o])=>{if(sorti(o.statut)&&o.stand){o.stand=null;if(id!==S.cfg.actif)n++}})});return n}
+function save(){libererSortis();syncOut();const j=JSON.stringify(S);if(lastSaved&&lastSaved!==j){undoStack.push(lastSaved);if(undoStack.length>40)undoStack.shift()}lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){toast("⚠️ Enregistrement impossible : "+e.message)}updUndo();autoSoon()}
 function updUndo(){const b=document.getElementById("undoB");if(b)b.style.display=undoStack.length?"":"none"}
-function undo(){if(!undoStack.length)return;const j=undoStack.pop();S=JSON.parse(j);lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){}selStand=null;closeSheet();updUndo();render();toast("Action annulée")}
+function undo(){if(!undoStack.length)return;const j=undoStack.pop();S=JSON.parse(j);lastSaved=j;try{localStorage.setItem(KEY,j)}catch(e){}selStand=null;closeSheet();updUndo();render();autoSoon();toast("Action annulée")}
 function load(){try{const r=localStorage.getItem(KEY);return r?JSON.parse(r):null}catch(e){return null}}
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 const today=()=>new Date().toISOString().slice(0,10);
@@ -194,11 +196,12 @@ function defaultStands(){
 /* ---------- calculs exposant ---------- */
 const isFT=e=>e.type==="Food truck";
 const montant=e=>e.montant!=null&&e.montant!==""?Number(e.montant):(isFT(e)?S.cfg.tarifFT:S.cfg.tarifStd);
-const complet=e=>!!(e.bulletin&&siretOk(e.siret)&&e.kbis&&e.rc&&e.paye);
+const isAsso=e=>e.type==="Association"; // SIRET et Kbis facultatifs pour une association
+const complet=e=>!manquants(e).length;
 function siretOk(v){v=String(v||"").replace(/\s/g,"");if(!/^\d{14}$/.test(v))return false;
  if(v.startsWith("356000000"))return [...v].reduce((a,c)=>a+ +c,0)%5===0;
  let t=0;for(let i=0;i<14;i++){let d=+v[i];if(i%2===0){d*=2;if(d>9)d-=9}t+=d}return t%10===0}
-const manquants=e=>[!e.bulletin&&"bulletin",!e.siret&&"SIRET",e.siret&&!siretOk(e.siret)&&"SIRET invalide",!e.kbis&&"Kbis",!e.rc&&"RC pro",!e.paye&&"paiement"].filter(Boolean);
+const manquants=e=>[!e.bulletin&&"bulletin",!e.siret&&!isAsso(e)&&"SIRET",e.siret&&!siretOk(e.siret)&&"SIRET invalide",!e.kbis&&!isAsso(e)&&"Kbis",!e.rc&&"RC pro",!e.paye&&"paiement"].filter(Boolean);
 const MQ_TXT={bulletin:"le bulletin d'inscription complété et signé","SIRET":"votre numéro SIRET","SIRET invalide":"un numéro SIRET valide (celui indiqué comporte une erreur)",Kbis:"une copie de votre extrait Kbis ou de votre attestation d'auto-entrepreneur","RC pro":"votre attestation d'assurance responsabilité civile professionnelle"};
 const dupNums=()=>{const c={};S.stands.forEach(s=>c[s.num]=(c[s.num]||0)+1);return Object.keys(c).filter(k=>c[k]>1).map(Number)};
 const standOf=e=>S.stands.find(s=>s.id===e.stand);
@@ -233,10 +236,10 @@ function renderDash(){
  const relance=val.filter(e=>!complet(e));const bad=E.filter(e=>actif(e)&&e.siret&&!siretOk(e.siret));
  let bk="";
  const lb=S.lastBackup;
- if(E.length&&(!lb||(Date.now()-new Date(lb))/864e5>7))bk=`<div class="warn">💾 Les données sont uniquement dans ce navigateur. ${lb?"Dernière sauvegarde : "+new Date(lb).toLocaleDateString("fr-FR"):"Aucune sauvegarde faite"}. <button onclick="shareBackup()">📤 Partager la sauvegarde</button></div>`;
+ if(AU.etat==="off"&&E.length&&(!lb||(Date.now()-new Date(lb))/864e5>7))bk=`<div class="warn">💾 Les données sont uniquement dans ce navigateur. ${lb?"Dernière sauvegarde : "+new Date(lb).toLocaleDateString("fr-FR"):"Aucune sauvegarde faite"}. <button onclick="shareBackup()">📤 Partager la sauvegarde</button></div>`;
  const dn=dupNums();if(dn.length)bk+=`<div class="warn">⚠️ Numéros d'emplacement en double : ${dn.join(", ")}. Corrigez-les dans Plan → Modifier le plan.</div>`;
  const pc=(S.pois||[]).filter(p=>p.type==="coffret").length;
- $("#main").innerHTML=`${bk}
+ $("#main").innerHTML=`<div data-auto="dash"></div>${bk}
  ${E.length?"":`<div class="card"><h2>Bienvenue</h2><p class="muted">Commencez par importer votre listing Excel des exposants (Réglages → Importer), ou ajoutez les exposants un par un.</p><div class="row"><button class="btn-p" onclick="$('#fileX').click()">Importer le fichier Excel</button><button onclick="editExpo()">+ Ajouter un exposant</button></div></div>`}
  <div class="grid">
   <div class="kpi"><small>Candidats ${S.cfg.date?"du "+fdC(S.cfg.date):""}</small><b>${E.filter(e=>e.candidat||e.statut!=="À traiter").length}</b><small>${cnt("Validé")} retenus · base de ${E.length} commerçants</small></div>
@@ -251,6 +254,7 @@ function renderDash(){
  <div class="card"><h2>À relancer (${relance.length})</h2><p class="muted">Exposants validés dont le dossier est incomplet. ✉️ prépare le mail de relance avec la liste des pièces manquantes.</p>${bad.length?`<p class="muted">⚠️ ${bad.length} SIRET invalide(s) parmi les inscrits actifs.</p>`:""}
  ${relance.slice(0,60).map(e=>`<div class="item" onclick="editExpo('${e.id}')"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><div class="t">${esc(nomE(e))}</div><div>${manquants(e).map(m=>`<span class="bd ko">${m}</span>`).join("")}${e.relanceLe?`<span class="bd">relancé le ${new Date(e.relanceLe+"T12:00").toLocaleDateString("fr-FR")}</span>`:""}</div></div>${e.email?`<button onclick="event.stopPropagation();mailRel('${e.id}')">✉️</button>`:'<span class="bd w">pas d\'e-mail</span>'}</div></div>`).join("")||'<p class="muted">Rien à relancer 👍</p>'}</div>
  ${elec.length?`<div class="card"><h2>Matériel électrique déclaré</h2>${elec.map(e=>`<div class="muted">${standOf(e)?"n° "+standOf(e).num+" · ":""}<b>${esc(nomE(e))}</b> : ${esc(e.materiel||"non précisé")}</div>`).join("")}</div>`:""}`;
+ autoUI();
 }
 
 /* ---------- Liste ---------- */
@@ -300,8 +304,8 @@ function editExpo(id){
  <p class="muted" style="margin-top:-2px">Case cochée = candidat pour ce marché. Paiement, emplacement et présence ci-dessous concernent le marché actif.</p>
  <label class="f">Produits vendus<textarea data-k="produits">${esc(e.produits)}</textarea></label>
  <div class="two">${tx("tel","Téléphone","tel")}${tx("email","E-mail","email")}</div>${tx("adresse","Adresse")}
- <div class="row">${e.tel?`<a class="btn" href="tel:${esc(e.tel.replace(/\s/g,""))}">📞 Appeler</a>`:""}${e.email?`<a class="btn" href="mailto:${esc(e.email.trim())}">✉️ Écrire</a>`:""}</div></div>
- <div class="card"><h3 style="margin-top:0">Dossier</h3>${tx("siret","N° SIRET","text","14 chiffres")}<div id="siretMsg" class="muted" style="margin:-4px 0 6px"></div>
+ <div class="row">${e.tel?`<a class="btn" href="tel:${esc(e.tel.replace(/\s/g,""))}">📞 Appeler</a>`:""}${e.email?`<button onclick="openMail(this.dataset.to)" data-to="${esc(e.email.trim())}">✉️ Écrire</button>`:""}</div></div>
+ <div class="card"><h3 style="margin-top:0">Dossier</h3>${tx("siret","N° SIRET","text","14 chiffres")}<div id="siretMsg" class="muted" style="margin:-4px 0 6px"></div><p id="assoMsg" class="muted" style="margin:0 0 6px" hidden>Association : SIRET et Kbis facultatifs.</p>
  ${ck("bulletin","Bulletin signé reçu")}${ck("kbis","Kbis / attestation auto-entrepreneur")}${ck("rc","Attestation RC professionnelle")}
  <div class="two"><label class="f">Mode de paiement<select data-k="paiementMode">${opt(MODES,e.paiementMode)}</select></label><label class="f">Montant (€)<input type="number" data-k="montant" value="${e.montant??""}" placeholder="auto : ${isFT(e)?S.cfg.tarifFT:S.cfg.tarifStd}"></label></div>
  ${ck("paye","Paiement reçu")}</div>
@@ -317,6 +321,7 @@ function editExpo(id){
  <div class="row" style="justify-content:space-between"><div>${isNew?"":`<button class="btn-d" onclick="delExpo('${e.id}')">Supprimer</button>`}</div><button class="btn-p" id="saveE">Enregistrer</button></div>`);
  const si=d.querySelector('[data-k="siret"]'),sm=d.querySelector("#siretMsg");
  const chkS=()=>{const v=si.value.replace(/\s/g,"");sm.innerHTML=!v?"":siretOk(v)?'<span class="bd ok">SIRET valide</span>':'<span class="bd ko">SIRET invalide : 14 chiffres attendus, clé de contrôle incorrecte</span>'};si.oninput=chkS;chkS();
+ const ty=d.querySelector('[data-k="type"]'),chkA=()=>{d.querySelector("#assoMsg").hidden=ty.value!=="Association"};ty.onchange=chkA;chkA();
  d.querySelector("#saveE").onclick=()=>{
   d.querySelectorAll("[data-k]").forEach(i=>{const k=i.dataset.k;
    if(i.type==="checkbox")e[k]=i.checked;
@@ -326,9 +331,27 @@ function editExpo(id){
   if(e.siret)e.siret=e.siret.replace(/\s/g,"");
   d.querySelectorAll("[data-ms]").forEach(sel=>{const id=sel.dataset.ms,cand=d.querySelector(`[data-mc="${id}"]`).checked;
    if(id===S.cfg.actif){e.statut=sel.value;e.candidat=cand}else{e.m=e.m||{};const o={...PMDEF,...(e.m[id]||{})};o.statut=sel.value;o.candidat=cand;e.m[id]=o}});
+  const lib=isNew?[]:mk().map(m=>{const o=mget(e,m.id);return sorti(o.statut)&&o.stand&&S.stands.some(x=>x.id===o.stand)?{mid:m.id,sid:o.stand,paye:o.paye}:null}).filter(Boolean);
   if(isNew)S.expo.push(e);else{const i=S.expo.findIndex(x=>x.id===e.id);S.expo[i]=Object.assign(S.expo[i],e)}
-  save();closeSheet();render();toast("Enregistré");
+  save();closeSheet();render();
+  if(lib.length)libereSheet(e.id,lib);else toast("Enregistré");
  };
+}
+/* Un exposant placé se désiste ou est refusé : son emplacement est libéré, on propose la liste d'attente */
+function libereSheet(eid,lib){
+ const e=S.expo.find(x=>x.id===eid);if(!e)return;
+ sheet(`<div class="sheet-h"><h2>Emplacement libéré</h2><button onclick="closeSheet()">✕</button></div>
+ ${lib.map(({mid,sid,paye})=>{const s=S.stands.find(x=>x.id===sid),m=mk().find(x=>x.id===mid),pris=S.expo.some(x=>mget(x,mid).stand===sid);
+  const L=S.expo.filter(x=>x.id!==eid&&mget(x,mid).statut==="Liste d'attente"&&!S.stands.some(t=>t.id===mget(x,mid).stand)).sort((a,b)=>(isFT(b)===(s.type==="foodtruck"))-(isFT(a)===(s.type==="foodtruck"))||nomE(a).localeCompare(nomE(b),"fr"));
+  return `<div class="card"><p style="margin-top:0"><b>${esc(nomE(e))}</b> libère le <b>n° ${s.num}</b> (${esc(s.zone)}, ${s.w} m)${m&&m.date?" – marché du "+fdC(m.date):""}.</p>${paye?'<div class="warn">Son règlement est noté comme reçu : pensez à décider de la suite (remboursement ou non).</div>':""}
+  ${pris?'<p class="muted">Cet emplacement est de nouveau occupé.</p>':L.length?`<h3>Liste d'attente (${L.length})</h3>${L.map(x=>`<div class="item" style="cursor:default"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><div class="t">${esc(nomE(x))}</div><div class="s">${esc(x.type||"")}${x.produits?" · "+esc(x.produits):""}</div>${x.metrage?`<span class="bd ${Number(x.metrage)>s.w?"ko":""}">${esc(x.metrage)} m</span>`:""}${x.elec?'<span class="bd">⚡</span>':""}</div><button class="btn-p" onclick="remplacer('${x.id}','${sid}','${mid}')">Retenir</button></div></div>`).join("")}<p class="muted">« Retenir » passe le commerçant en « Validé » et lui attribue cet emplacement. Aucun mail n'est envoyé automatiquement.</p>`:'<p class="muted">Personne en liste d\'attente pour ce marché. L\'emplacement est libre sur le plan.</p>'}</div>`}).join("")}
+ <div class="row" style="justify-content:flex-end"><button onclick="closeSheet()">Fermer</button></div>`);
+}
+function remplacer(xid,sid,mid){
+ const x=S.expo.find(v=>v.id===xid),maj={statut:"Validé",candidat:true,stand:sid,confirmation:false,present:false};
+ if(S.expo.some(v=>mget(v,mid).stand===sid))return toast("Cet emplacement est déjà repris");
+ if(mid===S.cfg.actif)Object.assign(x,maj);else{x.m=x.m||{};x.m[mid]={...PMDEF,...(x.m[mid]||{}),...maj}}
+ save();closeSheet();render();toast(nomE(x)+" : retenu, n° "+S.stands.find(v=>v.id===sid).num);
 }
 function libererExpo(id){const e=S.expo.find(x=>x.id===id);e.stand=null;save();closeSheet();render();toast("Emplacement libéré")}
 function delExpo(id){if(!confirm("Supprimer définitivement cet exposant ?"))return;S.expo=S.expo.filter(x=>x.id!==id);save();closeSheet();render()}
@@ -343,11 +366,19 @@ function fill(t,e,M){
   manquants:manquants(e).map(m=>"- "+(m==="paiement"?`le règlement de ${montant(e)} € (chèque à l'ordre du Comité des fêtes de Pasly ou virement)`:MQ_TXT[m])).join("\n")};
  return t.replace(/\{(\w+)\}/g,(m,k)=>k in v?(v[k]??""):m);
 }
-function openMail(to,subj,body,bcc){
- let u=`mailto:${to?encodeURIComponent(to):""}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;if(bcc)u+=`&bcc=${encodeURIComponent(bcc)}`;location.href=u}
+const KMAIL="marchePasly.mail",surMobile=/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const mailMode=()=>{try{return localStorage.getItem(KMAIL)||(surMobile?"defaut":"gmail")}catch(e){return "defaut"}};
+function openMail(to,subj,body,bcc){ // renvoie false si le message n'a pas pu s'ouvrir
+ const q=o=>Object.entries(o).filter(([,v])=>v).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&");
+ if(mailMode()==="gmail"){
+  const lien=b=>"https://mail.google.com/mail/?"+q({view:"cm",fs:"1",to,su:subj,body,bcc:b});let u=lien(bcc);
+  if(bcc&&u.length>7500){u=lien("");navigator.clipboard.writeText(bcc.replace(/,/g,", ")).then(()=>alert("Trop d'adresses pour les remplir automatiquement : elles sont copiées, collez-les dans le champ Cci de Gmail."),()=>prompt("Adresses à coller dans le champ Cci de Gmail :",bcc))}
+  const w=window.open(u,"_blank");if(!w){alert("Le navigateur a bloqué l'ouverture de Gmail. Autorisez les fenêtres pour ce site, puis réessayez.");return false}
+  try{w.opener=null}catch(e){}return true}
+ const p=q({subject:subj,body,bcc});location.href=`mailto:${to?encodeURIComponent(to):""}${p?"?"+p:""}`;return true}
 const MAILK={ret:["retSujet","retCorps","mailRetenu","Candidature retenue"],ref:["refSujet","refCorps","mailRefus","Candidature non retenue"]};
 function mailDec(id,k){const e=S.expo.find(x=>x.id===id);if(!e.email)return toast("Pas d'e-mail");const [sj,cp,flag]=MAILK[k];
- openMail(e.email.trim(),fill(S.cfg[sj],e),fill(S.cfg[cp],e));e[flag]=today();save();setTimeout(()=>{if($("#sheet")&&!$("#camp"))closeSheet();if($("#camp"))campaign(k);else render()},300)}
+ if(!openMail(e.email.trim(),fill(S.cfg[sj],e),fill(S.cfg[cp],e)))return;e[flag]=today();save();setTimeout(()=>{if($("#sheet")&&!$("#camp"))closeSheet();if($("#camp"))campaign(k);else render()},300)}
 const fdS=d=>d?new Date(d+"T12:00").toLocaleDateString("fr-FR"):"";
 function campaign(k){
  const c=S.cfg;
@@ -405,15 +436,15 @@ function selCand(m){
 }
 function markLot(i){const key=appelKey(mkC()),cur=mk().map(m=>m.date).filter(Boolean);_camp.lots[i].ids.forEach(id=>{const e=S.expo.find(x=>x.id===id);if(e){const prev=e.appel?String(e.appel.marche||"").split("+").filter(d=>cur.includes(d)):[];e.appel={marche:[...new Set([...prev,...key.split("+")])].sort().join("+"),envoi:today()};window._sel.delete(id)}});save();rerunCamp();toast("Marqué comme envoyé")}
 function cp(t,m){navigator.clipboard.writeText(t).then(()=>toast(m),()=>prompt("Copiez :",t))}
-function sendLot(i){const l=_camp.lots[i];openMail("mairie@pasly.fr",_camp.subj,_camp.body,l.mails.join(","));setTimeout(()=>markLot(i),400)}
+function sendLot(i){const l=_camp.lots[i];if(!openMail("mairie@pasly.fr",_camp.subj,_camp.body,l.mails.join(",")))return;setTimeout(()=>markLot(i),400)}
 function mailRel(id){
  const e=S.expo.find(x=>x.id===id);if(!e.email)return toast("Pas d'e-mail pour cet exposant");if(!manquants(e).length)return toast("Dossier complet");
- location.href=`mailto:${encodeURIComponent(e.email.trim())}?subject=${encodeURIComponent(fill(S.cfg.relSujet,e))}&body=${encodeURIComponent(fill(S.cfg.relCorps,e))}`;
+ if(!openMail(e.email.trim(),fill(S.cfg.relSujet,e),fill(S.cfg.relCorps,e)))return;
  e.relanceLe=today();save();setTimeout(()=>{closeSheet();render()},300);
 }
 function mailConf(id){
  const e=S.expo.find(x=>x.id===id);if(!e.email)return toast("Pas d'e-mail");
- location.href=`mailto:${encodeURIComponent(e.email.trim())}?subject=${encodeURIComponent(fill(S.cfg.mailSujet,e))}&body=${encodeURIComponent(fill(S.cfg.mailCorps,e))}`;
+ if(!openMail(e.email.trim(),fill(S.cfg.mailSujet,e),fill(S.cfg.mailCorps,e)))return;
  e.confirmation=true;save();setTimeout(()=>{closeSheet();render()},300);
 }
 
@@ -605,6 +636,7 @@ function renderParam(){
  <div class="two">${f("iban","IBAN du Comité des fêtes")}${f("bic","BIC")}</div>
  <label class="f">Règlement du marché (une règle par ligne)<textarea data-c="reglement" style="min-height:150px">${esc(c.reglement)}</textarea></label>
  <button class="btn-p" onclick="bulletin()">📄 Voir / imprimer le bulletin</button></div>
+ <div class="card"><h2>Envoi des mails</h2><label class="f">Sur cet appareil, les boutons ✉️ ouvrent<select id="mailSel"><option value="gmail" ${mailMode()==="gmail"?"selected":""}>Gmail dans le navigateur</option><option value="defaut" ${mailMode()==="defaut"?"selected":""}>La messagerie de l'appareil</option></select></label><p class="muted">Le message s'ouvre prêt à envoyer ; c'est vous qui cliquez sur Envoyer. Gmail utilise le compte connecté dans le navigateur.</p></div>
  <div class="card"><h2>Modèles de mails</h2><h3>Appel à candidatures</h3>${f("candSujet","Objet")}<label class="f">Texte<textarea data-c="candCorps" style="min-height:200px">${esc(c.candCorps)}</textarea></label>
  <h3>Candidature retenue</h3>${f("retSujet","Objet")}<label class="f">Texte<textarea data-c="retCorps" style="min-height:200px">${esc(c.retCorps)}</textarea></label>
  <h3>Candidature non retenue</h3>${f("refSujet","Objet")}<label class="f">Texte<textarea data-c="refCorps" style="min-height:200px">${esc(c.refCorps)}</textarea></label>
@@ -615,10 +647,12 @@ function renderParam(){
  <div class="row"><button class="btn-p" onclick="$('#fileX').click()">📥 Importer Excel</button><button onclick="exportXlsx()">📤 Exporter Excel</button></div>
  <div class="row" style="margin-top:8px"><button class="btn-p" onclick="shareBackup()">📤 Partager la sauvegarde</button><button onclick="backup()">💾 Télécharger (.json)</button><button onclick="$('#fileJ').click()">♻️ Restaurer une sauvegarde</button></div>
  <p class="muted">${S.lastBackup?"Dernière sauvegarde : "+new Date(S.lastBackup).toLocaleString("fr-FR"):"Aucune sauvegarde."}</p></div>
+ <div class="card"><h2>Sauvegarde automatique</h2><div data-auto="param"></div></div>
  <div class="card"><h2>Réinitialiser la liste des commerçants</h2><p class="muted">Ne garde que les coordonnées choisies et efface tout le reste : statuts, pièces, paiements, emplacements, remarques, notes, mails envoyés.</p><button onclick="resetSheet()">Réinitialiser…</button></div>
  ${archHTML()}
  <div class="card"><h2>Nouvelle saison</h2><p class="muted">Après le dernier marché de l'année : enregistre chaque marché dans l'historique des marchés, ajoute les participations à l'historique des exposants, garde la base des commerçants et le plan, remet à zéro statuts, pièces, paiements, emplacements et dates. Faites une sauvegarde avant.</p><button onclick="newEdition()">Clôturer la saison</button></div>
  <div class="card"><h2>Tout effacer</h2><button class="btn-d" onclick="wipe()">Effacer toutes les données de cet appareil</button></div>`;
+ $("#mailSel").onchange=ev=>{localStorage.setItem(KMAIL,ev.target.value);toast("Enregistré")};autoUI();
  document.querySelectorAll("[data-md]").forEach(i=>i.onchange=()=>{const m=mk().find(x=>x.id===i.dataset.md);m.date=i.value;if(m.id===S.cfg.actif)S.cfg.date=i.value;save();render();toast("Date enregistrée")});
  document.querySelectorAll("[data-c]").forEach(i=>i.onchange=()=>{const k=i.dataset.c;S.cfg[k]=i.type==="number"?Number(i.value):i.value;save();render();toast("Enregistré")});
 }
@@ -657,6 +691,58 @@ function bulletin(){
  ${miss.length?`<div class="warn" style="max-width:210mm;margin:0 auto 10px">À compléter dans Réglages : ${miss.join(", ")}. Ces zones restent en pointillés à l'impression.</div>`:""}${p1}${p2}`;
  const old=$("#bul");if(old)old.remove();document.body.appendChild(d);document.body.classList.add("pbul");window.scrollTo(0,0);
 }
+/* ---------- Sauvegarde automatique dans un dossier du PC (Edge / Chrome) ---------- */
+function idb(){return new Promise((ok,ko)=>{const r=indexedDB.open("marchePasly",1);r.onupgradeneeded=()=>["fichiers","reglages"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n)});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
+async function idbR(mode,fn){const d=await idb();try{return await new Promise((ok,ko)=>{const t=d.transaction("reglages",mode),q=fn(t.objectStore("reglages"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>ko(t.error)})}finally{d.close()}}
+const AUTO_F="marche-pasly-auto.json",AUTO_K="marchePasly.autoLe",autoDispo="showDirectoryPicker" in window;
+// etat : off | on | perm (accès à redonner) | conflit (le fichier vient d'ailleurs) | err
+const contenu=x=>JSON.stringify({...x,_sauveLe:undefined,lastBackup:undefined});
+const hLe=d=>d?new Date(d).toLocaleString("fr-FR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"date inconnue";
+async function autoLire(dir){let f;try{f=await(await dir.getFileHandle(AUTO_F)).getFile()}catch(e){if(e.name==="NotFoundError")return null;throw e}
+ const t=await f.text();if(!t.trim())return null;let d;try{d=JSON.parse(t)}catch(e){throw new Error("le fichier "+AUTO_F+" est illisible")}if(!d.expo||!d.stands)throw new Error("le fichier "+AUTO_F+" n'est pas une sauvegarde du marché");return d}
+async function autoPoser(dir,nom,txt){const w=await(await dir.getFileHandle(nom,{create:true})).createWritable();await w.write(txt);await w.close()}
+function autoSoon(){if(AU.etat!=="on"&&AU.etat!=="err")return;clearTimeout(AU.t);AU.t=setTimeout(()=>autoEcrire(),1000)}
+async function autoEcrire(force){
+ clearTimeout(AU.t);if(!AU.dir||(!force&&AU.etat!=="on"&&AU.etat!=="err"))return;
+ if(AU.busy){AU.encore=true;return}
+ if(!S.expo.length||(!force&&AU.etat==="on"&&AU.dernier===contenu(S)))return autoUI(); // jamais de liste vide par-dessus une sauvegarde
+ AU.busy=true;const avant=AU.etat;
+ try{
+  if(!force){const d=await autoLire(AU.dir);if(d&&d.expo.length>=5&&S.expo.length<d.expo.length/2)await autoPoser(AU.dir,`marche-pasly-avant-remplacement-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.json`,JSON.stringify(d,null,1));
+   if(d&&d._sauveLe!==localStorage.getItem(AUTO_K)&&contenu(d)!==contenu(S)){AU.autre=d;AU.etat="conflit";return}}
+  const le=new Date().toISOString(),c=contenu(S),txt=JSON.stringify({...S,_sauveLe:le},null,1);
+  await autoPoser(AU.dir,AUTO_F,txt);localStorage.setItem(AUTO_K,le);
+  await autoPoser(AU.dir,`marche-pasly-${today()}.json`,txt);
+  AU.dernier=c;AU.le=le;AU.etat="on";AU.msg="";
+ }catch(e){AU.etat=e.name==="NotAllowedError"?"perm":"err";AU.msg=e.message;if(avant==="on")toast("⚠️ Sauvegarde automatique interrompue (voir Suivi)")}
+ finally{AU.busy=false;autoUI();if(AU.encore){AU.encore=false;autoSoon()}}
+}
+async function autoChoisir(){
+ let dir;try{dir=await showDirectoryPicker({id:"marche-pasly",mode:"readwrite",startIn:"documents"})}catch(e){if(e.name!=="AbortError")alert("Dossier non accessible : "+e.message);return}
+ try{const d=await autoLire(dir);AU.dir=dir;AU.dernier=null;await idbR("readwrite",s=>s.put(dir,"dossier"));
+  if(d&&d.expo.length&&contenu(d)!==contenu(S)){AU.autre=d;AU.etat="conflit";autoUI();autoTrancher();return}
+  AU.etat="on";if(S.expo.length)await autoEcrire(true);else autoUI();if(AU.etat==="on"){render();toast("Sauvegarde automatique activée")}
+ }catch(e){alert("Sauvegarde automatique impossible : "+e.message)}
+}
+async function autoReprendre(){try{if(await AU.dir.requestPermission({mode:"readwrite"})!=="granted")return toast("Accès au dossier refusé");AU.etat="on";AU.dernier=null;await autoEcrire();if(AU.etat==="on"){render();toast("Sauvegarde automatique réactivée")}else if(AU.etat==="conflit")autoTrancher()}catch(e){AU.etat="err";AU.msg=e.message;autoUI()}}
+function autoTrancher(){const d=AU.autre;if(!d)return;
+ sheet(`<div class="sheet-h"><h2>Quelles données garder ?</h2><button onclick="closeSheet()">✕</button></div><p>Le dossier contient une sauvegarde différente des données de cet appareil.</p>
+ <div class="card"><b>Dans le dossier</b><p class="muted">${d.expo.length} commerçant(s) · enregistrée le ${hLe(d._sauveLe)}</p><button class="btn-p" onclick="autoGarder('dossier')">Reprendre les données du dossier</button></div>
+ <div class="card"><b>Sur cet appareil</b><p class="muted">${S.expo.length} commerçant(s)</p><button ${S.expo.length?"":"disabled"} onclick="autoGarder('appareil')">Garder les données de cet appareil</button></div>
+ <p class="muted">La version écartée est conservée dans le dossier, dans un fichier « avant-remplacement ».</p>`)}
+async function autoGarder(q){const d=AU.autre;if(!d)return;
+ try{const ecarte=q==="dossier"?S:d;if(ecarte.expo.length)await autoPoser(AU.dir,`marche-pasly-avant-remplacement-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.json`,JSON.stringify(ecarte,null,1));
+  if(q==="dossier"){localStorage.setItem(KEY,JSON.stringify(d));init()}
+  AU.autre=null;AU.etat="on";await autoEcrire(true);closeSheet();render();if(AU.etat==="on")toast(q==="dossier"?"Données du dossier reprises":"Données de cet appareil gardées")
+ }catch(e){alert("Impossible : "+e.message)}}
+async function autoArreter(){if(!confirm("Arrêter la sauvegarde automatique ? Les fichiers déjà enregistrés restent dans le dossier."))return;clearTimeout(AU.t);await idbR("readwrite",s=>s.delete("dossier"));AU.dir=null;AU.autre=null;AU.etat="off";render()}
+function autoUI(){document.querySelectorAll("[data-auto]").forEach(z=>{const P=z.dataset.auto==="param",n=AU.dir?esc(AU.dir.name):"";
+ const bt={perm:`<div class="warn">💾 La sauvegarde automatique attend votre accord pour écrire dans « ${n} ». <button class="btn-p" onclick="autoReprendre()">Réactiver</button></div>`,conflit:`<div class="warn">💾 Sauvegarde automatique en pause : le dossier « ${n} » contient d'autres données. <button class="btn-p" onclick="autoTrancher()">Choisir</button></div>`,err:`<div class="warn">⚠️ Sauvegarde automatique impossible : ${esc(AU.msg)}. <button onclick="autoEcrire()">Réessayer</button> <button onclick="autoChoisir()">Choisir un autre dossier</button></div>`}[AU.etat]||"";
+ if(!P){z.innerHTML=bt||(AU.etat==="on"&&AU.le?`<p class="muted" style="margin:0 0 8px">💾 Sauvegarde automatique : ${hLe(AU.le)}</p>`:"");return}
+ z.innerHTML=!autoDispo?'<p class="muted">Disponible sur PC avec Edge ou Chrome. Sur cet appareil, utilisez « Partager la sauvegarde ».</p>':AU.etat==="off"?'<p class="muted">L\'appli enregistre chaque modification dans un dossier de ce PC, et garde une copie par jour. Rien n\'est envoyé sur un serveur. Créez par exemple un dossier « Marché Pasly » dans Documents.</p><button class="btn-p" onclick="autoChoisir()">📁 Choisir le dossier</button>':`${bt||`<p><span class="bd ok">Active</span> dossier « ${n} »${AU.le?" · dernière : "+hLe(AU.le):""}</p>`}<div class="row"><button onclick="autoChoisir()">Changer de dossier</button><button onclick="autoArreter()">Arrêter</button></div>`})}
+async function autoDemarrer(){if(!autoDispo)return;try{const dir=await idbR("readonly",s=>s.get("dossier"));if(!dir)return;AU.dir=dir;AU.le=localStorage.getItem(AUTO_K);
+ AU.etat=await dir.queryPermission({mode:"readwrite"})==="granted"?"on":"perm";if(AU.etat==="on")await autoEcrire()}catch(e){AU.etat="err";AU.msg=e.message}
+ if(tab==="dash")render();else autoUI()}
 async function shareBackup(){
  const name=`marche-pasly-sauvegarde-${today()}.json`,f=new File([JSON.stringify(S,null,1)],name,{type:"application/json"});
  if(navigator.canShare&&navigator.canShare({files:[f]})){
@@ -829,9 +915,17 @@ function init(){
   const a=S.cfg.marches.find(m=>m.date===S.cfg.date)||S.cfg.marches[0];S.cfg.actif=a.id;S.cfg.date=a.date;S.expo.forEach(e=>{e.m={}});syncOut();localStorage.setItem(KEY,JSON.stringify(S))}
  if(S.cfg.candCorps)S.cfg.candCorps=S.cfg.candCorps.replace("organise son marché nocturne {quand}","organise {ses_marches} {quand}");
  if(!mk().some(m=>m.id===S.cfg.actif))S.cfg.actif=mk()[0].id;
- syncIn();lastSaved=JSON.stringify(S);undoStack=[];updUndo();
+ delete S._sauveLe;
+ syncIn();const nl=libererSortis();if(nl){syncOut();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+ lastSaved=JSON.stringify(S);undoStack=[];updUndo();return nl;
 }
-init();render();
+const nLib=init();render();if(nLib)toast(nLib+" emplacement(s) libéré(s) (refusés ou désistés)");
+autoDemarrer();
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&AU.etat==="on")autoEcrire()});
+// l'appli est ouverte dans deux fenêtres : on reprend ce que l'autre vient d'enregistrer
+window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue&&e.newValue!==lastSaved){init();AU.dernier=contenu(S);render()}});
+if(navigator.storage&&navigator.storage.persist&&!/Firefox/.test(navigator.userAgent))navigator.storage.persist().catch(()=>{});
+if("serviceWorker" in navigator&&/^http/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
