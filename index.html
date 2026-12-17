@@ -50,7 +50,11 @@ label.f>input,label.f>select,label.f>textarea{margin-top:3px}
 .sheet{background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
 .sheet-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .plan-wrap{overflow:auto;background:#ddd;border-radius:12px;max-height:70vh;-webkit-overflow-scrolling:touch}
-.plan-wrap svg{display:block}
+.plan-wrap svg{display:block;margin:0 auto}
+main.large{max-width:1500px}
+.plan-cote .item.on{outline:3px solid #ff00aa}
+.plan-cote .liste{max-height:340px;overflow:auto;padding:3px}
+@media(min-width:960px){.plan-grid.cote{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;align-items:start}.plan-cote .liste{max-height:calc(70vh - 110px)}}
 .st rect{stroke:#1b2230;stroke-width:1.5}
 .st text{font-size:13px;font-weight:700;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:3px;fill:#1b2230}
 .st.sel rect{stroke:#ff00aa;stroke-width:4}
@@ -123,7 +127,7 @@ const DEF_CFG={
  refSujet:"{titre} – réponse à votre candidature",
  refCorps:"Bonjour {prenom} {nom},\n\nNous vous remercions pour l'intérêt que vous portez au marché nocturne de Pasly et pour votre candidature.\n\nNous avons reçu cette année un grand nombre de demandes pour un nombre d'emplacements limité. Afin de garantir une offre variée aux visiteurs et d'éviter que plusieurs stands proposent les mêmes produits, nous ne sommes malheureusement pas en mesure de retenir votre candidature pour cette édition.\n\nCette décision ne remet pas en cause la qualité de votre activité. Votre candidature est conservée sur notre liste d'attente : nous reviendrons vers vous en cas de désistement.\n\nNous vous remercions de votre compréhension et espérons avoir le plaisir de vous accueillir lors d'une prochaine édition.\n\nCordialement,\nLa Mairie de Pasly",
  lieu:"Terrain de basket et parking du stade, rue du Petit Longpont, Pasly",
- tarifStd:5,tarifFT:50,pxParM:10.5,prisesParCoffret:4,metrageMax:4,
+ tarifStd:5,tarifFT:50,pxParM:10.5,prisesParCoffret:4,puissanceCoffret:0,metrageMax:4,
  relSujet:"{titre} – pièces manquantes à votre dossier",
  relCorps:"Bonjour {prenom} {nom},\n\nNous avons bien reçu votre demande d'inscription au {titre}{date_txt}. Pour valider votre emplacement, il nous manque encore :\n{manquants}\n\nMerci de nous les faire parvenir par retour de mail (mairie@pasly.fr) ou par courrier à la Mairie de Pasly, 34 rue de l'Urmois, 02200 Pasly.\n\nCordialement,\nLa Mairie de Pasly",
  mailSujet:"{titre} – confirmation de votre emplacement",
@@ -196,13 +200,14 @@ function defaultStands(){
 /* ---------- calculs exposant ---------- */
 const isFT=e=>e.type==="Food truck";
 const montant=e=>e.montant!=null&&e.montant!==""?Number(e.montant):(isFT(e)?S.cfg.tarifFT:S.cfg.tarifStd);
+const rcOk=(e,d)=>!e.rcFin||!d||e.rcFin>=d; // attestation encore valable le jour du marché
 const isAsso=e=>e.type==="Association"; // SIRET et Kbis facultatifs pour une association
 const complet=e=>!manquants(e).length;
 function siretOk(v){v=String(v||"").replace(/\s/g,"");if(!/^\d{14}$/.test(v))return false;
  if(v.startsWith("356000000"))return [...v].reduce((a,c)=>a+ +c,0)%5===0;
  let t=0;for(let i=0;i<14;i++){let d=+v[i];if(i%2===0){d*=2;if(d>9)d-=9}t+=d}return t%10===0}
-const manquants=e=>[!e.bulletin&&"bulletin",!e.siret&&!isAsso(e)&&"SIRET",e.siret&&!siretOk(e.siret)&&"SIRET invalide",!e.kbis&&!isAsso(e)&&"Kbis",!e.rc&&"RC pro",!e.paye&&"paiement"].filter(Boolean);
-const MQ_TXT={bulletin:"le bulletin d'inscription complété et signé","SIRET":"votre numéro SIRET","SIRET invalide":"un numéro SIRET valide (celui indiqué comporte une erreur)",Kbis:"une copie de votre extrait Kbis ou de votre attestation d'auto-entrepreneur","RC pro":"votre attestation d'assurance responsabilité civile professionnelle"};
+const manquants=e=>[!e.bulletin&&"bulletin",!e.siret&&!isAsso(e)&&"SIRET",e.siret&&!siretOk(e.siret)&&"SIRET invalide",!e.kbis&&!isAsso(e)&&"Kbis",!e.rc&&"RC pro",e.rc&&!rcOk(e,S.cfg.date)&&"RC expirée",!e.paye&&"paiement"].filter(Boolean);
+const MQ_TXT={bulletin:"le bulletin d'inscription complété et signé","SIRET":"votre numéro SIRET","SIRET invalide":"un numéro SIRET valide (celui indiqué comporte une erreur)",Kbis:"une copie de votre extrait Kbis ou de votre attestation d'auto-entrepreneur","RC pro":"votre attestation d'assurance responsabilité civile professionnelle","RC expirée":"une attestation d'assurance responsabilité civile professionnelle à jour (celle que vous nous avez transmise ne sera plus valable à la date du marché)"};
 const dupNums=()=>{const c={};S.stands.forEach(s=>c[s.num]=(c[s.num]||0)+1);return Object.keys(c).filter(k=>c[k]>1).map(Number)};
 const standOf=e=>S.stands.find(s=>s.id===e.stand);
 const occupants=s=>S.expo.filter(e=>e.stand===s.id);
@@ -210,13 +215,41 @@ const nomE=e=>(e.entreprise?e.entreprise+" – ":"")+[e.prenom,e.nom].filter(Boo
 const actif=e=>e.statut!=="Refusé"&&e.statut!=="Désisté";
 function newExpo(){return{id:uid(),nom:"",prenom:"",entreprise:"",type:"Artisan",produits:"",tel:"",email:"",adresse:"",siret:"",elec:null,materiel:"",metrage:"",remarques:"",bulletin:false,kbis:false,rc:false,paiementMode:"",paye:false,montant:null,statut:"À traiter",stand:null,confirmation:false,present:false,notes:"",emplAncien:""}}
 
+/* ---------- électricité ---------- */
+function lireW(t){let w=0;for(const m of String(t||"").matchAll(/(?:(\d+)\s*[x×*]\s*)?(\d+(?:[.,]\d+)?)\s*(kw|w|watts?)(?![a-z])/gi))w+=(Number(m[1])||1)*Number(m[2].replace(",","."))*(/^kw/i.test(m[3])?1000:1);return Math.round(w)}
+const puiss=e=>Number(e.watts)>0?Number(e.watts):lireW(e.materiel);
+const coffretsP=()=>(S.pois||[]).filter(p=>p.type==="coffret");
+const lettre=i=>i<26?String.fromCharCode(65+i):String(i+1);
+const nomC=(p,i)=>"Coffret "+lettre(i)+(p.label?" ("+p.label+")":"");
+const fW=w=>w.toLocaleString("fr-FR")+" W";
+function elecCalc(){ // chaque stand est compté sur le coffret le plus proche
+ const C=coffretsP().map((p,i)=>({p,i,L:[],w:0,nc:0,max:Number(p.wmax)||Number(S.cfg.puissanceCoffret)||0}));const seuls=[];
+ S.expo.filter(e=>e.statut==="Validé"&&e.elec===true).forEach(e=>{const s=standOf(e);if(!s||!C.length)return seuls.push(e);
+  const c=C.reduce((a,b)=>Math.hypot(b.p.x-s.x,b.p.y-s.y)<Math.hypot(a.p.x-s.x,a.p.y-s.y)?b:a),w=puiss(e);c.L.push(e);c.w+=w;if(!w)c.nc++});
+ C.forEach(c=>{c.trop=c.max>0&&c.w>c.max;c.prises=c.L.length>(Number(S.cfg.prisesParCoffret)||4)});return {C,seuls}}
+function elecHTML(elec){if(!elec.length)return"";const {C,seuls}=elecCalc(),tot=elec.reduce((a,e)=>a+puiss(e),0),nc=elec.filter(e=>!puiss(e)).length;
+ const li=e=>`<div class="muted" style="cursor:pointer" onclick="editExpo('${e.id}')">${standOf(e)?"n° "+standOf(e).num+" · ":""}<b>${esc(nomE(e))}</b> : ${esc(e.materiel||"matériel non précisé")} · ${puiss(e)?fW(puiss(e)):'<span class="bd w">puissance ?</span>'}</div>`;
+ return `<div class="card"><h2>Électricité</h2><p class="muted">Total déclaré : <b>${fW(tot)}</b> pour ${elec.length} stand(s)${nc?` · <b>${nc}</b> sans puissance connue, non compté(s)`:""}. ${C.length?"Chaque stand est compté sur le coffret le plus proche.":"Placez les coffrets sur le plan (Plan → Modifier le plan) pour obtenir le total de chacun."}</p>
+ ${C.map(c=>`<h3 style="text-transform:none">⚡ ${esc(nomC(c.p,c.i))} – ${fW(c.w)}${c.max?" / "+fW(c.max):""} · ${c.L.length} stand(s)</h3>${c.trop?'<span class="bd ko">Puissance dépassée</span>':""}${c.prises?`<span class="bd ko">Plus de stands que de prises (${S.cfg.prisesParCoffret})</span>`:""}${c.nc?`<span class="bd w">total incomplet : ${c.nc} puissance(s) à demander</span>`:""}${c.L.map(li).join("")||'<p class="muted">Aucun stand.</p>'}`).join("")}
+ ${seuls.length?`${C.length?'<h3 style="text-transform:none">Pas encore placés</h3>':""}${seuls.map(li).join("")}`:""}
+ <p class="muted">Calcul indicatif, à faire valider par la personne chargée de l'installation électrique.</p></div>`}
+
+/* ---------- voisinage ---------- */
+const MOTS_VIDES=new Set("produit vente artisanal artisanale artisanau maison fait faite main local locale locau diver diverse pour avec creation objet article different differente type autre naturel naturelle region regional regionale regionau stand vend fabrication personnalise personnalisee tout toute sorte petit petite grand grande dans sans plus".split(" "));
+const mots=e=>[...new Set(String(e.produits||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().split(/[^a-z0-9]+/).filter(m=>m.length>=4).map(m=>m.replace(/[sx]$/,"")).filter(m=>!MOTS_VIDES.has(m)))];
+const communs=(a,b)=>{const B=mots(b);return mots(a).filter(m=>B.includes(m))};
+const voisins=s=>S.stands.filter(t=>t!==s&&Math.hypot(t.x-s.x,t.y-s.y)<=((s.w+t.w)/2+2)*S.cfg.pxParM);
+const semblables=(e,s)=>voisins(s).flatMap(t=>occupants(t).filter(o=>o.id!==e.id).map(o=>({o,t,m:communs(e,o)}))).filter(x=>x.m.length);
+function voisinsHTML(){const P=[];S.stands.forEach(s=>occupants(s).forEach(e=>semblables(e,s).forEach(x=>{if(s.num<x.t.num||(s.num===x.t.num&&s.id<x.t.id))P.push({e,s,...x})})));
+ return P.length?`<div class="card"><h2>Voisins aux produits proches (${P.length})</h2><p class="muted">Repéré d'après les mots du champ « Produits vendus » : à vous de juger.</p>${P.map(x=>`<div class="muted">n° <b>${x.s.num}</b> ${esc(nomE(x.e))} et n° <b>${x.t.num}</b> ${esc(nomE(x.o))} <span class="bd w">${esc(x.m.join(", "))}</span></div>`).join("")}</div>`:""}
+
 /* ---------- rendu général ---------- */
 function render(){
  $("#hTitle").textContent=S.cfg.titre||"Marché de Pasly";
  const M=mk();
  $("#hSub").innerHTML=M.length>1?`<select id="mSel" style="width:auto;padding:3px 8px;font-size:13px;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.4)">${M.map(m=>`<option value="${m.id}" style="color:#000" ${m.id===S.cfg.actif?"selected":""}>📅 ${m.date?new Date(m.date+"T12:00").toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric"}):"date à définir"}</option>`).join("")}</select>`:esc([S.cfg.date&&fdL(S.cfg.date),S.cfg.horaires].filter(Boolean).join(" · "));
  const ms=$("#mSel");if(ms)ms.onchange=()=>switchM(ms.value);
- document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));$("#main").classList.toggle("large",tab==="plan");
  ({dash:renderDash,list:renderList,plan:renderPlan,lists:renderLists,jj:renderJJ,param:renderParam})[tab]();
 }
 document.getElementById("nav").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;tab=b.dataset.t;selStand=null;render();window.scrollTo(0,0)});
@@ -253,7 +286,7 @@ function renderDash(){
  <h3>Types d'activité (hors refusés)</h3>${Object.entries(types).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="bd b">${esc(k)} : ${v}</span>`).join("")}</div>
  <div class="card"><h2>À relancer (${relance.length})</h2><p class="muted">Exposants validés dont le dossier est incomplet. ✉️ prépare le mail de relance avec la liste des pièces manquantes.</p>${bad.length?`<p class="muted">⚠️ ${bad.length} SIRET invalide(s) parmi les inscrits actifs.</p>`:""}
  ${relance.slice(0,60).map(e=>`<div class="item" onclick="editExpo('${e.id}')"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><div class="t">${esc(nomE(e))}</div><div>${manquants(e).map(m=>`<span class="bd ko">${m}</span>`).join("")}${e.relanceLe?`<span class="bd">relancé le ${new Date(e.relanceLe+"T12:00").toLocaleDateString("fr-FR")}</span>`:""}</div></div>${e.email?`<button onclick="event.stopPropagation();mailRel('${e.id}')">✉️</button>`:'<span class="bd w">pas d\'e-mail</span>'}</div></div>`).join("")||'<p class="muted">Rien à relancer 👍</p>'}</div>
- ${elec.length?`<div class="card"><h2>Matériel électrique déclaré</h2>${elec.map(e=>`<div class="muted">${standOf(e)?"n° "+standOf(e).num+" · ":""}<b>${esc(nomE(e))}</b> : ${esc(e.materiel||"non précisé")}</div>`).join("")}</div>`:""}`;
+ ${voisinsHTML()}${elecHTML(elec)}`;
  autoUI();
 }
 
@@ -306,12 +339,12 @@ function editExpo(id){
  <div class="two">${tx("tel","Téléphone","tel")}${tx("email","E-mail","email")}</div>${tx("adresse","Adresse")}
  <div class="row">${e.tel?`<a class="btn" href="tel:${esc(e.tel.replace(/\s/g,""))}">📞 Appeler</a>`:""}${e.email?`<button onclick="openMail(this.dataset.to)" data-to="${esc(e.email.trim())}">✉️ Écrire</button>`:""}</div></div>
  <div class="card"><h3 style="margin-top:0">Dossier</h3>${tx("siret","N° SIRET","text","14 chiffres")}<div id="siretMsg" class="muted" style="margin:-4px 0 6px"></div><p id="assoMsg" class="muted" style="margin:0 0 6px" hidden>Association : SIRET et Kbis facultatifs.</p>
- ${ck("bulletin","Bulletin signé reçu")}${ck("kbis","Kbis / attestation auto-entrepreneur")}${ck("rc","Attestation RC professionnelle")}
+ ${ck("bulletin","Bulletin signé reçu")}${ck("kbis","Kbis / attestation auto-entrepreneur")}${ck("rc","Attestation RC professionnelle")}${tx("rcFin","RC valable jusqu'au (facultatif)","date")}<div id="rcMsg" style="margin:-4px 0 6px"></div>
  <div class="two"><label class="f">Mode de paiement<select data-k="paiementMode">${opt(MODES,e.paiementMode)}</select></label><label class="f">Montant (€)<input type="number" data-k="montant" value="${e.montant??""}" placeholder="auto : ${isFT(e)?S.cfg.tarifFT:S.cfg.tarifStd}"></label></div>
  ${ck("paye","Paiement reçu")}</div>
  <div class="card"><h3 style="margin-top:0">Emplacement</h3>
  <div class="two">${tx("metrage","Métrage souhaité (m)","number")}<label class="f">Électricité<select data-k="elec"><option value="" ${e.elec==null?"selected":""}>—</option><option value="1" ${e.elec===true?"selected":""}>Oui</option><option value="0" ${e.elec===false?"selected":""}>Non</option></select></label></div>
- ${tx("materiel","Matériel à brancher / puissance")}
+ <div class="two">${tx("materiel","Matériel à brancher")}${tx("watts","Puissance totale (W)","number",lireW(e.materiel)?"lu : "+lireW(e.materiel):"ex : 2000")}</div>
  <label class="f">Remarques de l'exposant<textarea data-k="remarques">${esc(e.remarques)}</textarea></label>
  <p class="muted">${s?`Emplacement attribué : <b>n° ${s.num}</b> (${esc(s.zone)}, ${s.w} m)`:"Aucun emplacement attribué – se fait depuis l'onglet Plan."}${e.emplAncien?`<br>Emplacement lors de l'édition précédente : ${esc(e.emplAncien)}`:""}</p>
  ${s?`<button onclick="libererExpo('${e.id}')">Libérer l'emplacement</button>`:""}</div>
@@ -322,6 +355,7 @@ function editExpo(id){
  const si=d.querySelector('[data-k="siret"]'),sm=d.querySelector("#siretMsg");
  const chkS=()=>{const v=si.value.replace(/\s/g,"");sm.innerHTML=!v?"":siretOk(v)?'<span class="bd ok">SIRET valide</span>':'<span class="bd ko">SIRET invalide : 14 chiffres attendus, clé de contrôle incorrecte</span>'};si.oninput=chkS;chkS();
  const ty=d.querySelector('[data-k="type"]'),chkA=()=>{d.querySelector("#assoMsg").hidden=ty.value!=="Association"};ty.onchange=chkA;chkA();
+ const rf=d.querySelector('[data-k="rcFin"]'),chkR=()=>{const M=mk().filter(m=>m.date&&!rcOk({rcFin:rf.value},m.date));d.querySelector("#rcMsg").innerHTML=M.length?`<span class="bd ko">Ne couvre pas le marché du ${M.map(m=>fdC(m.date)).join(" ni celui du ")}</span>`:""};rf.onchange=chkR;chkR();
  d.querySelector("#saveE").onclick=()=>{
   d.querySelectorAll("[data-k]").forEach(i=>{const k=i.dataset.k;
    if(i.type==="checkbox")e[k]=i.checked;
@@ -468,7 +502,8 @@ function planSVG(){
   const w=s.w*c,hh=s.h*c;
   h+=`<g class="st ${selStand===s.id?"sel":""} ${dn.includes(s.num)?"dup":""}" data-id="${s.id}" transform="translate(${s.x} ${s.y})"><rect x="${-w/2}" y="${-hh/2}" width="${w}" height="${hh}" fill="${standColor(s)}" fill-opacity=".92" transform="rotate(${s.a})"/><text text-anchor="middle" dy="5">${s.num}</text></g>`;
  }
- for(const p of S.pois||[])h+=`<g class="poi ${selStand===p.id?"sel":""}" data-id="${p.id}" transform="translate(${p.x} ${p.y})"><circle r="15" fill="#fff" stroke="#1b2230" stroke-width="2"/><text text-anchor="middle" dy="7" font-size="19">${POIS[p.type][0]}</text><title>${esc(p.label||POIS[p.type][1])}</title></g>`;
+ const cof=coffretsP(),EC=cof.length?elecCalc().C:[];
+ for(const p of S.pois||[])h+=`<g class="poi ${selStand===p.id?"sel":""}" data-id="${p.id}" transform="translate(${p.x} ${p.y})"><circle r="15" fill="${EC.some(c=>c.p===p&&(c.trop||c.prises))?"#f4a6a0":"#fff"}" stroke="#1b2230" stroke-width="2"/><text text-anchor="middle" dy="7" font-size="19">${POIS[p.type][0]}</text>${p.type==="coffret"?`<text x="19" y="7" font-size="19" font-weight="700" fill="#1b2230" stroke="#fff" stroke-width="4" paint-order="stroke">${lettre(cof.indexOf(p))}</text>`:""}<title>${esc(p.label||POIS[p.type][1])}</title></g>`;
  return h+`</svg>`;
 }
 function renderPlan(){
@@ -476,18 +511,30 @@ function renderPlan(){
  const nonPl=S.expo.filter(e=>e.statut==="Validé"&&!standOf(e)).length;
  $("#main").innerHTML=`<div class="row noprint" style="margin-bottom:8px;justify-content:space-between">
  <div class="seg"><button class="${planMode==="attrib"?"on":""}" onclick="planMode='attrib';selStand=null;renderPlan()">Attribuer</button><button class="${planMode==="edit"?"on":""}" onclick="planMode='edit';selStand=null;renderPlan()">Modifier le plan</button></div>
- <div class="row"><button onclick="setZoom(-1)">－</button><button onclick="setZoom(1)">＋</button><button onclick="window.print()">🖨️</button></div></div>
+ <div class="row"><button onclick="setZoom(-1)">－</button><button onclick="setZoom(1)">＋</button><button onclick="cadrer()">⤢ Cadrer</button><button onclick="window.print()">🖨️</button></div></div>
  <div class="legend noprint" style="margin-bottom:6px"><span><i style="background:#fff"></i>Libre</span><span><i style="background:#ffe0b3"></i>Food truck libre</span><span><i style="background:#e6dcff"></i>Animation libre</span><span><i style="background:#ffd76a"></i>Attribué, non payé</span><span><i style="background:#7ccf98"></i>Attribué, payé</span><span><i style="background:#f4a6a0"></i>Conflit</span>${Object.entries(POIS).filter(([k])=>(S.pois||[]).some(p=>p.type===k)).map(([k,v])=>`<span>${v[0]} ${v[1]}</span>`).join("")}</div>
  <p class="muted noprint">${S.stands.length} emplacements · ${free} libres · ${nonPl} exposant(s) validé(s) non placé(s). ${planMode==="attrib"?"Touchez un emplacement pour l'attribuer.":"Touchez un emplacement pour le sélectionner, faites-le glisser pour le déplacer."}</p>
  ${dupNums().length?`<div class="warn noprint">⚠️ Numéros en double (encadrés en rouge) : ${dupNums().join(", ")}</div>`:""}
  ${planMode==="edit"?`<div class="row noprint" style="margin-bottom:8px"><label class="f" style="flex:1;min-width:220px;margin:0">Toucher le plan pour ajouter :<select id="addW"><option value="">— rien (sélection / déplacement)</option><option value="stand" ${addWhat==="stand"?"selected":""}>Un emplacement</option>${Object.entries(POIS).map(([k,v])=>`<option value="${k}" ${addWhat===k?"selected":""}>${v[0]} ${v[1]}</option>`).join("")}</select></label><button onclick="renumber()">Renuméroter</button><button class="btn-d" onclick="resetPlan()">Plan par défaut</button></div>`:""}
- <div class="plan-wrap ${planMode==="edit"?"edit":""}" id="pw">${planSVG()}</div>
+ <div class="plan-grid ${planMode==="attrib"?"cote":""}"><div class="plan-wrap ${planMode==="edit"?"edit":""}" id="pw">${planSVG()}</div>${planMode==="attrib"?'<div class="card plan-cote noprint" id="cote" style="margin:0"></div>':""}</div>
  <div id="pp" class="noprint" style="margin-top:10px"></div>
  <div class="card" style="margin-top:10px"><h2>Liste des emplacements</h2>${[...S.stands].sort((a,b)=>a.num-b.num).map(s=>{const o=occupants(s);return `<div class="muted">n° <b>${s.num}</b> · ${esc(s.zone)} · ${s.w} m${s.type!=="stand"?" · "+STYPES[s.type]:""} → ${o.length?o.map(e=>"<b>"+esc(nomE(e))+"</b>"+(e.elec?" ⚡":"")).join(", "):"<i>libre</i>"}</div>`}).join("")}</div>`;
  const at=$("#addW");if(at)at.onchange=e=>addWhat=e.target.value;
- bindPlan();renderPanel();
+ bindPlan();renderPanel();renderCote();
+ const pw=$("#pw");if(PV){pw.scrollLeft=PV.l;pw.scrollTop=PV.t}else cadrer();
+ pw.addEventListener("scroll",()=>{PV={l:pw.scrollLeft,t:pw.scrollTop}});
 }
-function setZoom(d){const pw=$("#pw");const r=pw.scrollLeft/pw.scrollWidth,t=pw.scrollTop/pw.scrollHeight;zoom=Math.min(4,Math.max(1,zoom+d*0.5));$("#svg").style.width=zoom*100+"%";pw.scrollLeft=r*pw.scrollWidth;pw.scrollTop=t*pw.scrollHeight}
+let PV=null,aPl=null;
+function cadrer(){const pw=$("#pw");if(!pw||!S.stands.length)return;const c=S.cfg.pxParM,r=s=>Math.hypot(s.w,s.h)*c/2+12;
+ const x0=Math.min(...S.stands.map(s=>s.x-r(s))),x1=Math.max(...S.stands.map(s=>s.x+r(s))),y0=Math.min(...S.stands.map(s=>s.y-r(s))),y1=Math.max(...S.stands.map(s=>s.y+r(s)));
+ const W=pw.clientWidth,H=innerHeight*.7,k=Math.min(W/(x1-x0),H/(y1-y0));zoom=Math.min(4,Math.max(.5,k*IMG_W/W));$("#svg").style.width=zoom*100+"%";
+ const e=zoom*W/IMG_W;pw.scrollLeft=(x0+x1)/2*e-W/2;pw.scrollTop=(y0+y1)/2*e-pw.clientHeight/2;PV={l:pw.scrollLeft,t:pw.scrollTop}}
+function renderCote(){const z=$("#cote");if(!z)return;const L=S.expo.filter(e=>e.statut==="Validé"&&!standOf(e)).sort((a,b)=>nomE(a).localeCompare(nomE(b),"fr"));if(!L.some(e=>e.id===aPl))aPl=null;
+ z.innerHTML=`<h2>À placer (${L.length})</h2><p class="muted">${!L.length?"Tous les exposants validés ont un emplacement.":aPl?"Touchez maintenant un emplacement libre sur le plan.":"Choisissez un exposant, puis touchez un emplacement libre."}</p><div class="liste">${L.map(e=>`<div class="item ${e.id===aPl?"on":""}" onclick="aPl=aPl==='${e.id}'?null:'${e.id}';const l=this.parentNode.scrollTop;renderCote();$('#cote .liste').scrollTop=l"><div class="t">${esc(nomE(e))}</div><div class="s">${esc(e.type||"")}${e.produits?" · "+esc(e.produits):""}</div>${e.metrage?`<span class="bd">${esc(e.metrage)} m</span>`:""}${e.elec?'<span class="bd">⚡</span>':""}</div>`).join("")}</div>`}
+function placerSur(sid){const s=S.stands.find(x=>x.id===sid),e=S.expo.find(x=>x.id===aPl);if(occupants(s).length)return toast("Le n° "+s.num+" est déjà attribué");
+ const al=[];if(Number(e.metrage)>s.w)al.push(`Il demande ${e.metrage} m, l'emplacement en fait ${s.w}.`);semblables(e,s).forEach(x=>al.push(`Le n° ${x.t.num} (${nomE(x.o)}) propose aussi : ${x.m.join(", ")}.`));
+ if(al.length&&!confirm(`Placer ${nomE(e)} au n° ${s.num} ?\n\n${al.join("\n")}`))return;aPl=null;assign(e.id,sid)}
+function setZoom(d){const pw=$("#pw");const r=pw.scrollLeft/pw.scrollWidth,t=pw.scrollTop/pw.scrollHeight;zoom=Math.min(4,Math.max(.5,zoom+d*(zoom+d*.25<1?.25:.5)));$("#svg").style.width=zoom*100+"%";pw.scrollLeft=r*pw.scrollWidth;pw.scrollTop=t*pw.scrollHeight}
 function svgPt(ev){const svg=$("#svg"),p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
 const findObj=id=>S.stands.find(x=>x.id===id)||(S.pois||[]).find(x=>x.id===id);
 function bindPlan(){
@@ -504,7 +551,7 @@ function bindPlan(){
  svg.addEventListener("click",ev=>{
   const g=ev.target.closest(".st,.poi");
   if(downObj){downObj=false;return}
-  if(planMode==="attrib"){if(g&&g.classList.contains("st"))attribSheet(g.dataset.id);return}
+  if(planMode==="attrib"){if(g&&g.classList.contains("st"))aPl?placerSur(g.dataset.id):attribSheet(g.dataset.id);return}
   if(g)return;
   const p=svgPt(ev);
   if(addWhat==="stand"){const ref=S.stands.find(x=>x.id===selStand)||S.stands[S.stands.length-1]||{a:49,w:4,h:3,zone:"Autre",type:"stand"};
@@ -520,10 +567,10 @@ function renderPanel(){
  const poi=(S.pois||[]).find(x=>x.id===selStand);
  if(poi){
   pp.innerHTML=`<div class="card"><h2>${POIS[poi.type][0]} ${POIS[poi.type][1]}</h2>
-  <div class="two"><label class="f">Type<select id="qT">${Object.entries(POIS).map(([k,v])=>`<option value="${k}" ${k===poi.type?"selected":""}>${v[0]} ${v[1]}</option>`).join("")}</select></label><label class="f">Libellé / note<input id="qL" value="${esc(poi.label)}" placeholder="ex : coffret 32 A"></label></div>
+  <div class="two"><label class="f">Type<select id="qT">${Object.entries(POIS).map(([k,v])=>`<option value="${k}" ${k===poi.type?"selected":""}>${v[0]} ${v[1]}</option>`).join("")}</select></label><label class="f">Libellé / note<input id="qL" value="${esc(poi.label)}" placeholder="ex : coffret 32 A"></label></div>${poi.type==="coffret"?`<label class="f">Puissance maximale (W)<input type="number" id="qW" value="${poi.wmax||""}" placeholder="${Number(S.cfg.puissanceCoffret)?"réglage général : "+S.cfg.puissanceCoffret:"non renseignée"}"></label>`:""}
   <button class="btn-d" onclick="delPoi()">Supprimer</button></div>`;
   $("#qT").onchange=()=>{poi.type=$("#qT").value;save();refreshSvg();renderPanel()};
-  $("#qL").onchange=()=>{poi.label=$("#qL").value.trim();save();refreshSvg()};
+  $("#qL").onchange=()=>{poi.label=$("#qL").value.trim();save();refreshSvg()};if($("#qW"))$("#qW").onchange=()=>{poi.wmax=Number($("#qW").value)||0;save();refreshSvg()};
   return;
  }
  const s=S.stands.find(x=>x.id===selStand);if(!s){pp.innerHTML="";return}
@@ -555,7 +602,7 @@ function attribSheet(sid){
  ${occ.map(e=>`<div class="card"><div class="t"><b>${esc(nomE(e))}</b></div><div class="muted">${esc(e.produits||"")}${e.metrage?" · souhaite "+e.metrage+" m":""}${e.elec?" · ⚡ "+esc(e.materiel||""):""}</div>${Number(e.metrage)>s.w?`<div class="bd ko">Métrage demandé supérieur à l'emplacement</div>`:""}${e.remarques?`<div class="muted">💬 ${esc(e.remarques)}</div>`:""}<div class="row" style="margin-top:8px"><button onclick="assign('${e.id}',null)">Libérer</button><button onclick="closeSheet();editExpo('${e.id}')">Fiche</button></div></div>`).join("")}
  ${occ.length?"":`<input id="aq" placeholder="🔍 Rechercher un exposant à placer"><div id="al" style="margin-top:8px"></div>`}`);
  if(!occ.length){
-  const draw=()=>{const q=norm($("#aq").value);$("#al").innerHTML=cands.filter(e=>!q||norm(nomE(e)+e.produits).includes(q)).slice(0,60).map(e=>`<div class="item" onclick="assign('${e.id}','${sid}')"><div class="t">${esc(nomE(e))}</div><div class="s">${esc(e.type)}${e.produits?" · "+esc(e.produits):""}</div><div><span class="bd ${e.statut==="Validé"?"ok":"w"}">${esc(e.statut)}</span>${e.metrage?`<span class="bd ${Number(e.metrage)>s.w?"ko":""}">${e.metrage} m</span>`:""}${e.elec?'<span class="bd">⚡</span>':""}${e.remarques?`<div class="s">💬 ${esc(e.remarques)}</div>`:""}</div></div>`).join("")||'<p class="muted">Aucun exposant à placer.</p>'};
+  const draw=()=>{const q=norm($("#aq").value);$("#al").innerHTML=cands.filter(e=>!q||norm(nomE(e)+e.produits).includes(q)).slice(0,60).map(e=>`<div class="item" onclick="assign('${e.id}','${sid}')"><div class="t">${esc(nomE(e))}</div><div class="s">${esc(e.type)}${e.produits?" · "+esc(e.produits):""}</div><div><span class="bd ${e.statut==="Validé"?"ok":"w"}">${esc(e.statut)}</span>${e.metrage?`<span class="bd ${Number(e.metrage)>s.w?"ko":""}">${e.metrage} m</span>`:""}${e.elec?'<span class="bd">⚡</span>':""}${semblables(e,s).map(x=>`<span class="bd w">comme le n° ${x.t.num} : ${esc(x.m.join(", "))}</span>`).join("")}${e.remarques?`<div class="s">💬 ${esc(e.remarques)}</div>`:""}</div></div>`).join("")||'<p class="muted">Aucun exposant à placer.</p>'};
   $("#aq").oninput=draw;draw();
  }
 }
@@ -630,7 +677,7 @@ function renderParam(){
  $("#main").innerHTML=`<div class="card"><h2>Événement</h2>${f("titre","Nom de l'événement")}<h3>Marchés de la saison</h3>${mk().map((m,i)=>`<div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><input type="date" data-md="${m.id}" value="${m.date}" style="flex:1"><button onclick="switchM('${m.id}')" ${m.id===S.cfg.actif?'class="btn-p"':""}>${m.id===S.cfg.actif?"Actif":"Activer"}</button>${mk().length>1?`<button class="btn-d" onclick="delM('${m.id}')">✕</button>`:""}</div>`).join("")}<button onclick="addM()">+ Ajouter un marché</button>
  <div style="margin-top:10px">${f("horaires","Horaires")}</div>${f("installation","Installation des exposants")}<div class="two">${f("dateLimite","Date limite de candidature","date")}${f("dateReglement","Date limite de règlement","date")}</div>${f("lotCci","Adresses par lot (envoi groupé)","number")}${f("lieu","Lieu")}
  <div class="two">${f("tarifStd","Tarif exposant / producteur (€)","number")}${f("tarifFT","Tarif food truck (€)","number")}</div>
- <div class="two">${f("metrageMax","Métrage maximum (m)","number")}${f("prisesParCoffret","Prises par coffret électrique","number")}</div></div>
+ <div class="two">${f("metrageMax","Métrage maximum (m)","number")}${f("prisesParCoffret","Prises par coffret électrique","number")}</div>${f("puissanceCoffret","Puissance maximale par coffret (W) – 0 = pas d'alerte","number")}</div>
  <div class="card"><h2>Bulletin de candidature</h2><p class="muted">Généré automatiquement avec les dates et tarifs ci-dessus. Pour l'envoyer en pièce jointe : Imprimer → enregistrer en PDF.</p>
  <div class="two">${f("ordreCheque","Ordre des chèques / titulaire")}${f("conservation","Conservation des données (ans)","number")}</div>
  <div class="two">${f("iban","IBAN du Comité des fêtes")}${f("bic","BIC")}</div>
@@ -668,8 +715,8 @@ function bulletin(){
  <div class="info">Vous souhaitez exposer sur ${mk().length>1?"nos marchés nocturnes":"notre marché nocturne"} ? Retournez-nous ce bulletin complété et signé, avec les pièces demandées, <b>avant le ${dL}</b>.<br>Les emplacements étant limités, les candidatures sont examinées par la commission d'organisation afin de proposer une offre variée. <b>Ne joignez aucun règlement : il vous sera demandé uniquement si votre candidature est retenue.</b></div>
  ${mk().length>1?`<div style="margin:8px 0 0;font-size:10.5pt"><b>Je candidate pour :</b>&nbsp;&nbsp; ${mk().map(m=>`☐ le ${m.date?esc(fdL(m.date)):"……"}`).join(" &nbsp;&nbsp; ")}</div>`:""}
  <h4>Informations concernant l'exposant</h4>${ln("Nom et prénom :")}${ln("Entreprise / enseigne :")}
- <div style="margin-top:9px"><b>Type d'activité :</b>&nbsp; ☐ Artisan &nbsp; ☐ Créateur &nbsp; ☐ Producteur &nbsp; ☐ Commerçant &nbsp; ☐ Food truck &nbsp; ☐ Animation</div>
- ${ln("Produits proposés (détail) :")}${bl}${bl}${ln("Numéro SIRET (obligatoire) :")}
+ <div style="margin-top:9px"><b>Type d'activité :</b>&nbsp; ☐ Artisan &nbsp; ☐ Créateur &nbsp; ☐ Producteur &nbsp; ☐ Commerçant &nbsp; ☐ Food truck &nbsp; ☐ Animation &nbsp; ☐ Association</div>
+ ${ln("Produits proposés (détail) :")}${bl}${bl}${ln("Numéro SIRET (obligatoire, sauf associations) :")}
  <div style="display:flex;gap:12px">${ln("Téléphone :").replace('class="ln"','class="ln" style="flex:1"')}${ln("E-mail :").replace('class="ln"','class="ln" style="flex:1.4"')}</div>${ln("Adresse :")}
  <h4>Votre emplacement</h4><div class="ln"><b>Métrage linéaire souhaité :</b><i style="flex:0 0 22mm"></i>&nbsp;mètres <small style="color:#555">&nbsp;(maximum ${esc(c.metrageMax)} m — food trucks : longueur du véhicule)</small></div>
  <div class="ln"><b>Branchement électrique :</b>&nbsp;☐ Non &nbsp; ☐ Oui → matériel et puissance :<i></i></div>${ln("Remarques (contraintes, besoins particuliers) :")}${bl}
@@ -678,7 +725,7 @@ function bulletin(){
  const regl=(c.reglement||"").split("\n").map(x=>x.trim()).filter(Boolean);
  const p2=`<div class="bp">${hd}
  <h4>Informations pratiques</h4><ul><li><b>${mk().length>1?"Dates":"Date"} :</b> ${dM}</li><li><b>Horaires :</b> ${esc(c.horaires)} — installation ${ins}</li><li><b>Lieu :</b> ${esc(c.lieu)}</li><li><b>Électricité :</b> branchement fourni sur demande, à indiquer sur le bulletin avec le matériel à brancher</li></ul>
- <h4>Pièces à joindre à votre candidature</h4><div style="padding-left:8px">☐ Le présent bulletin complété et signé<br>☐ Une copie de votre extrait Kbis ou de votre attestation d'inscription auto-entrepreneur<br>☐ Une copie de votre attestation d'assurance responsabilité civile professionnelle</div>
+ <h4>Pièces à joindre à votre candidature</h4><div style="padding-left:8px">☐ Le présent bulletin complété et signé<br>☐ Une copie de votre extrait Kbis ou de votre attestation d'inscription auto-entrepreneur (sauf associations)<br>☐ Une copie de votre attestation d'assurance responsabilité civile professionnelle</div>
  <div style="color:#c0392b;font-weight:700;margin-top:4px">Tout dossier incomplet ne pourra pas être examiné.</div>
  <h4>Dépôt du dossier</h4><ul><li><b>Par e-mail :</b> mairie@pasly.fr</li><li><b>Par courrier ou sur place :</b> Mairie de Pasly, 34 rue de l'Urmois, 02200 Pasly</li><li><b>Date limite :</b> ${dL}</li></ul>
  <h4>Sélection et règlement</h4><div>Chaque candidat reçoit une réponse par e-mail. Si votre candidature est retenue, la redevance d'emplacement${mk().length>1?" (par marché)":""} est à régler avant le ${dR} pour confirmer votre participation :</div>
@@ -788,7 +835,7 @@ function archHTML(){const A=S.archives||[];return `<div class="card"><h2>Histori
   <div class="row" style="margin-top:8px"><button class="btn-d" onclick="delArch('${a.date}')">Supprimer de l'historique</button></div></div></details>`}).join(""):'<p class="muted">Aucun marché enregistré pour l\'instant.</p>'}</div>`}
 function newEdition(){if(!confirm("Clôturer la saison et préparer de nouvelles dates ?"))return;
  archiveMarches();
- S.expo.forEach(e=>{const s=standOf(e);mk().forEach(m=>{const o=mget(e,m.id);if(o.statut==="Validé"){const st=S.stands.find(x=>x.id===o.stand);e.historique=(e.historique||[]).concat({date:m.date||"",titre:S.cfg.titre,empl:st?st.num:""})}});e.m={};e.emplAncien=s?String(s.num):e.emplAncien;Object.assign(e,{statut:"À traiter",candidat:false,bulletin:false,kbis:false,rc:false,paye:false,paiementMode:"",montant:null,stand:null,confirmation:false,present:false,mailRetenu:null,mailRefus:null,relanceLe:null})});S.cfg.lotsEnvoyes={};
+ S.expo.forEach(e=>{const s=standOf(e);mk().forEach(m=>{const o=mget(e,m.id);if(o.statut==="Validé"){const st=S.stands.find(x=>x.id===o.stand);e.historique=(e.historique||[]).concat({date:m.date||"",titre:S.cfg.titre,empl:st?st.num:""})}});e.m={};e.emplAncien=s?String(s.num):e.emplAncien;Object.assign(e,{statut:"À traiter",candidat:false,bulletin:false,kbis:false,rc:false,rcFin:"",paye:false,paiementMode:"",montant:null,stand:null,confirmation:false,present:false,mailRetenu:null,mailRefus:null,relanceLe:null})});S.cfg.lotsEnvoyes={};
  mk().forEach(m=>m.date="");S.cfg.date="";S.cfg.dateLimite="";S.cfg.dateReglement="";save();tab="param";render();toast("Nouvelle saison : saisissez les nouvelles dates")}
 function addM(){syncOut();S.cfg.marches.push({id:uid(),date:""});save();render()}
 function delM(id){const m=mk().find(x=>x.id===id);const n=S.expo.filter(e=>{const o=mget(e,id);return o.statut!=="À traiter"||o.candidat||o.stand}).length;
@@ -828,7 +875,8 @@ async function readXlsx(buf){
   row[colIdx(c.getAttribute("r"))]=val}rows.push(row)}
  return {name:sh.name,rows};
 }
-const HMAP={nom:"nom",prenom:"prenom",entreprise:"entreprise",typedactivite:"type",type:"type",produitsvendus:"produits",produits:"produits",telephone:"tel",email:"email",mail:"email",adresse:"adresse",siret:"siret",electricite:"elec",materielelectrique:"materiel",metrage:"metrage",remarques:"remarques",bulletin:"bulletin",kbis:"kbis",rcpro:"rc",paiement:"paiementMode",paye:"paye",montantdu:"montantImp",statut:"statut",nemplacement:"empl",zone:"zone",confirmationenvoyee:"confirmation",present:"present",notes:"notes",foodtruck:"foodtruck"};
+const HMAP={nom:"nom",prenom:"prenom",entreprise:"entreprise",typedactivite:"type",type:"type",produitsvendus:"produits",produits:"produits",telephone:"tel",email:"email",mail:"email",adresse:"adresse",siret:"siret",electricite:"elec",materielelectrique:"materiel",metrage:"metrage",remarques:"remarques",bulletin:"bulletin",kbis:"kbis",rcpro:"rc",paiement:"paiementMode",paye:"paye",montantdu:"montantImp",statut:"statut",nemplacement:"empl",zone:"zone",confirmationenvoyee:"confirmation",present:"present",notes:"notes",foodtruck:"foodtruck",puissancew:"watts",puissance:"watts",finrcpro:"rcFin"};
+const dateX=v=>{if(typeof v==="number"&&v>20000)return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);const t=String(v??"").trim(),m=t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);return m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:/^\d{4}-\d\d-\d\d$/.test(t)?t:""};
 const yes=v=>v===true||/^(oui|o|x|1|true|vrai|✓|yes)$/i.test(String(v??"").trim());
 $("#fileX").onchange=async ev=>{
  const f=ev.target.files[0];ev.target.value="";if(!f)return;
@@ -843,6 +891,7 @@ $("#fileX").onchange=async ev=>{
    Object.assign(e,{nom:s(o.nom),prenom:s(o.prenom),entreprise:s(o.entreprise),type:s(o.type)||"Autre",produits:s(o.produits),tel:s(o.tel),email:s(o.email),adresse:s(o.adresse),siret:s(o.siret).replace(/\s/g,""),
     elec:o.elec==null||s(o.elec)===""?null:yes(o.elec),materiel:s(o.materiel),metrage:s(o.metrage),remarques:s(o.remarques),notes:s(o.notes),
     bulletin:yes(o.bulletin),kbis:yes(o.kbis),rc:yes(o.rc),confirmation:yes(o.confirmation),present:yes(o.present)});
+   if(H.includes("watts"))e.watts=Number(o.watts)>0?String(Number(o.watts)):"";if(H.includes("rcFin"))e.rcFin=dateX(o.rcFin);
    const st=STATUTS.find(x=>norm(x)===norm(o.statut));e.statut=st||"À traiter";
    const pm=s(o.paiementMode),mm=MODES.find(x=>x&&norm(x)===norm(pm));e.paiementMode=mm||"";
    e.paye=o.paye!=null&&s(o.paye)!==""?yes(o.paye):(e.statut==="Validé"&&(mm==="Chèque"||mm==="Virement"));
@@ -899,9 +948,9 @@ function makeXlsx(fname,sheets){
 }
 function exportXlsx(){
  const on=b=>b?"Oui":"Non";
- const H=["Nom","Prénom","Entreprise","Type d'activité","Produits vendus","Téléphone","Email","Adresse","SIRET","Électricité","Matériel électrique","Métrage","Food truck","Remarques","Bulletin","Kbis","RC Pro","Paiement","Payé","Montant dû (€)","Statut","N° emplacement","Zone","Confirmation envoyée","Présent","Notes"];
+ const H=["Nom","Prénom","Entreprise","Type d'activité","Produits vendus","Téléphone","Email","Adresse","SIRET","Électricité","Matériel électrique","Métrage","Food truck","Remarques","Bulletin","Kbis","RC Pro","Paiement","Payé","Montant dû (€)","Statut","N° emplacement","Zone","Confirmation envoyée","Présent","Notes","Puissance (W)","Fin RC Pro"];
  const others=mk().filter(m=>m.id!==S.cfg.actif);H.push(...others.map(m=>"Statut "+fdC(m.date)));
- const R=[H,...[...S.expo].sort((a,b)=>(a.nom||a.entreprise).localeCompare(b.nom||b.entreprise,"fr")).map(e=>{const s=standOf(e);return[e.nom,e.prenom,e.entreprise,e.type,e.produits,e.tel,e.email,e.adresse,e.siret,e.elec==null?"":on(e.elec),e.materiel,e.metrage===""?"":Number(e.metrage)||e.metrage,on(isFT(e)),e.remarques,on(e.bulletin),on(e.kbis),on(e.rc),e.paiementMode,on(e.paye),montant(e),e.statut,s?s.num:"",s?s.zone:"",on(e.confirmation),on(e.present),e.notes,...others.map(m=>mget(e,m.id).statut)]})];
+ const R=[H,...[...S.expo].sort((a,b)=>(a.nom||a.entreprise).localeCompare(b.nom||b.entreprise,"fr")).map(e=>{const s=standOf(e);return[e.nom,e.prenom,e.entreprise,e.type,e.produits,e.tel,e.email,e.adresse,e.siret,e.elec==null?"":on(e.elec),e.materiel,e.metrage===""?"":Number(e.metrage)||e.metrage,on(isFT(e)),e.remarques,on(e.bulletin),on(e.kbis),on(e.rc),e.paiementMode,on(e.paye),montant(e),e.statut,s?s.num:"",s?s.zone:"",on(e.confirmation),on(e.present),e.notes,Number(e.watts)||"",e.rcFin?fdS(e.rcFin):"",...others.map(m=>mget(e,m.id).statut)]})];
  const P=[["N°","Zone","Type","Façade (m)","Exposant","Produits","Électricité","Payé"],...[...S.stands].sort((a,b)=>a.num-b.num).map(s=>{const e=occupants(s)[0];return[s.num,s.zone,STYPES[s.type],s.w,e?nomE(e):"libre",e?e.produits:"",e?(e.elec?"Oui":"Non"):"",e?on(e.paye):""]})];
  makeXlsx(`marche-pasly-${S.cfg.date||today()}.xlsx`,[["Exposants",R],["Emplacements",P]]);
 }
